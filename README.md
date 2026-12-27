@@ -160,9 +160,9 @@ upper sprites, or keep that part free. `moto_getkey` is slow as well: about 7000
 
 ## Joysticks
 
-All directions and the button were tested in `examples/game.c` in DCMOTO on the TO7/70 (Ctrl + cursor
-keys, Ctrl + space) and in Theodore. The cursor keys also move the ship, but holding one down moved it
-only one step in DCMOTO: press the key repeatedly, or use a joystick.
+All directions and the button were tested in `examples/game.c` in DCMOTO on the MO5, MO5E, MO5NR and
+TO7/70 (Ctrl + cursor keys, Ctrl + space), and in Theodore. The cursor keys also move the ship. If you
+hold one down, it keeps moving on the MO5, MO5E and MO5NR; on the TO7/70 it moved only one step.
 
 The MO5 and the TO7/70 need the extension for games and music. `moto_joystick` returns 0
 if it does not find one; this was tested in DCMOTO with the extension switched off, and by
