@@ -1,0 +1,103 @@
+# devkitMOTO
+#
+#   make                        library, tools and examples
+#   make PROG=dir/game          additionally build dir/game.c
+#   make rom                    additionally build cartridges (only TO)
+#   make test                   run the tests in the simulator uCsim (needs python)
+#   make emutest                run the examples in the emulator Theodore, after building both models;
+#                               THEODORE is the path of its libretro core
+#
+# SDCC    prefix of the SDCC programs, e.g. /opt/sdcc/bin/
+# SDCCFLAGS, SDLDFLAGS          e.g. to use the headers and libraries of an SDCC that is not installed
+# MODEL   computer to build for: mo5 or to770
+
+MODEL     ?= mo5
+SDCC      ?=
+CC        ?= cc
+SDCCFLAGS ?=
+SDLDFLAGS ?=
+PROG      ?=
+
+ifeq ($(MODEL),mo5)
+FAMILY  = mo
+ORG     = 0x2600
+else ifeq ($(MODEL),to770)
+FAMILY  = to
+ORG     = 0x7000
+else
+$(error Unknown MODEL $(MODEL))
+endif
+
+LIBDIR   = lib/$(MODEL)
+OBJDIR   = build/$(MODEL)
+MOTOBIN  = bin/motobin
+LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey beep border \
+             vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw))
+HEADERS  = $(wildcard include/*.h)
+PROGRAMS = $(basename $(wildcard examples/*.c)) $(PROG)
+VPATH    = $(sort $(dir $(PROGRAMS))) test
+K7       = $(addprefix $(OBJDIR)/, $(addsuffix .k7, $(notdir $(PROGRAMS))))
+
+MODELDEF = $(shell echo $(MODEL) | tr a-z A-Z)
+# --no-std-crt0 is also needed when compiling the module with main ()
+CFLAGS6809 = -mmc6809 --no-std-crt0 $(SDCCFLAGS) -Iinclude -D__MOTO_$(MODELDEF)
+
+all: $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib $(MOTOBIN) $(K7)
+
+$(MOTOBIN): tools/motobin.c
+	@mkdir -p $(@D)
+	$(CC) -std=c99 -O2 -Wall -o $@ $<
+
+$(LIBDIR)/crt0.rel: src/$(FAMILY)/crt0_$(MODEL).s
+	@mkdir -p $(@D)
+	$(SDCC)sdas6809 -plosgff $@ $<
+
+$(OBJDIR)/lib/%.rel: src/$(FAMILY)/%.s src/$(FAMILY)/hw.inc
+	@mkdir -p $(@D)
+	$(SDCC)sdas6809 -plosgff -Isrc/$(FAMILY) $@ $<
+
+$(OBJDIR)/lib/%.rel: src/common/%.s src/$(FAMILY)/hw.inc
+	@mkdir -p $(@D)
+	$(SDCC)sdas6809 -plosgff -Isrc/$(FAMILY) $@ $<
+
+$(OBJDIR)/lib/%.rel: src/common/%.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(SDCC)sdcc $(CFLAGS6809) -c $< -o $@
+
+$(LIBDIR)/moto.lib: $(LIBOBJ)
+	@mkdir -p $(@D)
+	rm -f $@
+	$(SDCC)sdar -rcD $@ $^
+
+$(OBJDIR)/%.rel: %.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(SDCC)sdcc $(CFLAGS6809) -c $< -o $@
+
+# crt0.rel has to be the first file. Data location 0 means: directly after the code.
+$(OBJDIR)/%.ihx: $(OBJDIR)/%.rel $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib
+	$(SDCC)sdcc -mmc6809 $(SDLDFLAGS) --no-std-crt0 --code-loc $(ORG) --data-loc 0 $(LIBDIR)/crt0.rel $< $(LIBDIR)/moto.lib -o $@
+
+$(OBJDIR)/%.k7: $(OBJDIR)/%.ihx $(MOTOBIN)
+	$(MOTOBIN) -m $(FAMILY) -e $(ORG) -n "$$(echo $* | cut -c1-8)" $< $@
+	$(MOTOBIN) -m $(FAMILY) -e $(ORG) $< $(OBJDIR)/$*.bin
+
+$(OBJDIR)/%.rom: $(OBJDIR)/%.ihx $(MOTOBIN)
+	$(MOTOBIN) -m $(FAMILY) -e $(ORG) -n "$$(echo $* | cut -c1-8)" $< $@
+
+ifeq ($(FAMILY),to)
+rom: all $(K7:.k7=.rom)
+test: rom
+endif
+test: all $(OBJDIR)/gfxtest.ihx
+	python test/run.py $(OBJDIR)/hello
+	python test/gfx.py $(OBJDIR)/gfxtest
+
+emutest:
+	python test/emu.py
+
+clean:
+	rm -rf build lib bin
+
+.PHONY: all rom test emutest clean
+.SECONDARY:
+.DELETE_ON_ERROR:

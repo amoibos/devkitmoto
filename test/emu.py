@@ -1,0 +1,416 @@
+"""Run the examples (hello, graphics, game) on all computers of the emulator Theodore and check the picture.
+
+usage: THEODORE=path/theodore_libretro.dll python test/emu.py [directory]
+The directory contains mo5/*.k7, to770/*.k7 and to770/*.rom, default: build.
+Results and pictures are written to build/emu.
+"""
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from thomson import BASIC, CURSOR, HEIGHT, MODELS, WIDTH, Thomson  # noqa: E402
+
+BUILD = os.path.join(os.path.dirname(HERE), 'build')
+PROGRAMS = 'hello', 'graphics', 'game'
+CYAN, BLUE = (0, 255, 255), (0, 0, 255)
+
+
+# --- text ----------------------------------------------------------------------
+class Text:
+    """The font differs between the computers: learn it from the expected text."""
+
+    def __init__(self):
+        self.glyphs = {}
+
+    @staticmethod
+    def cell(t, row, column):
+        p = [t.pixel(column * 8 + x, row * 8 + y) for y in range(8) for x in range(8)]
+        return tuple(c != t.pixel(319, 199) for c in p)
+
+    def check(self, t, lines):
+        for row, line in enumerate(lines):
+            for column, char in enumerate(line.ljust(40)):
+                glyph = self.cell(t, row, column)
+                where = 'line %d column %d: %r' % (row, column, char)
+                assert any(glyph) == (char != ' '), where
+                assert self.glyphs.setdefault(char, glyph) == glyph, where
+        assert len(set(self.glyphs.values())) == len(self.glyphs), 'different characters look the same'
+
+
+# --- picture of examples/graphics.c, as color numbers ----------------------------
+def picture():
+    p = [[0] * 320 for _ in range(200)]
+
+    def rect(x, y, w, h, c):
+        for j in range(y, y + h):
+            p[j][x:x + w] = [c] * w
+
+    for i in range(16):
+        rect(32 + i * 16, 8, 16, 16, i)
+        for y in range(28, 44):
+            for x in range(32 + i * 16, 48 + i * 16, 2):
+                p[y][x] = i
+    for x1 in range(0, 161, 16):
+        x, y, dx, dy = 0, 50, x1, 48
+        err = dx // 2 if dx > dy else -(dy // 2)
+        while True:
+            p[y][x] = 3
+            if (x, y) == (x1, 98):
+                break
+            e = err
+            if e > -dx:
+                err -= dy
+                x += 1
+            if e < dy:
+                err += dx
+                y += 1
+    rect(203, 53, 90, 41, 10)
+    # The rectangle is 221 to 274, but recolors the pixels set in the same groups of 8.
+    rect(216, 61, 64, 25, 1)
+    rect(0, 102, 320, 1, 6)
+    rect(0, 199, 320, 1, 6)
+    return p
+
+
+BALL = (0x07e0, 0x1ff8, 0x3ffc, 0x79fe, 0x71fe, 0xe3ff, 0xe7ff, 0xffff,
+        0xffff, 0xffff, 0xffff, 0x7ffe, 0x7ffe, 0x3ffc, 0x1ff8, 0x07e0)
+
+
+class Graphics:
+    def __init__(self, t):
+        raw = [self.raw(t, 40 + i * 16, 16) for i in range(16)]
+        rgb = [t.pixel(40 + i * 16, 16) for i in range(16)]
+        assert rgb[:8] == [tuple(255 * (i >> k & 1) for k in range(3)) for i in range(8)], rgb[:8]
+        assert len(set(rgb)) == 16, 'colors are not different: %s' % rgb
+        self.color = [struct.pack('=H', c) * 2 for c in raw]
+        self.background = [self.row(r) for r in picture()]
+        self.last = None
+
+    @staticmethod
+    def raw(t, x, y):
+        return struct.unpack_from('=H', t.frame, 2 * ((16 + 2 * y) * WIDTH + 16 + 2 * x))[0]
+
+    def row(self, colors):
+        return b''.join(self.color[c] for c in colors)
+
+    def expected(self, column, y):
+        rows = list(self.background)
+        for i, b in enumerate(BALL):
+            line = [0] * 320
+            line[column * 8:column * 8 + 16] = [15 * (b >> (15 - k) & 1) for k in range(16)]
+            rows[y + i] = self.row(line)
+        return rows
+
+    @staticmethod
+    def mixed(row, new, old):
+        return any(row == new[:i] + old[i:] for i in range(0, len(row) + 1, 4))
+
+    def ball(self, t):
+        """Check the picture, return the position of the ball."""
+        for y in (-8, -1, 0, 100, 199, 207):
+            for x in (-8, -1, 320, 327):
+                assert t.pixel(x, y) == BLUE, 'border'
+        rows = [t.frame[2 * ((16 + 2 * y) * WIDTH + 16):2 * ((16 + 2 * y) * WIDTH + 656)] for y in range(200)]
+        # The emulator returns the picture at any time, so it can consist of the new
+        # picture up to some point of a line and of the last one after it. If that is above
+        # the ball, there are several possible new positions.
+        possible = set()
+        if self.last:
+            for c, y in self.last:
+                old = self.expected(c, y)
+                for p in [(c, y)] + [(c + i, y + j) for i in (-1, 1) for j in (-2, 2)]:
+                    if 0 <= p[0] <= 38 and 103 <= p[1] <= 183:
+                        new = self.expected(*p)
+                        cut = next((i for i in range(200) if rows[i] != new[i]), 200)
+                        if cut == 200:
+                            possible = {p}
+                            break
+                        if self.mixed(rows[cut], new[cut], old[cut]) and rows[cut + 1:] == old[cut + 1:]:
+                            possible.add(p)
+        else:
+            possible = {(c, y) for c in range(39) for y in range(104, 184, 2) if rows == self.expected(c, y)}
+        self.last = possible
+        if possible:
+            return min(possible)
+        bad = [i for i in range(200) if rows[i] != self.background[i]]
+        raise AssertionError('wrong picture, not background: lines %s' % bad)
+
+
+# --- examples/game.c ---------------------------------------------------------------
+class Game:
+    # colors as RGB565. Orange differs between the computers.
+    RAW = {0: 0x0000, 2: 0x07e0, 3: 0xffe0, 4: 0x001f, 6: 0x07ff, 7: 0xffff, 8: 0xce59, 9: 0xe492}
+    ORANGE, FIRE, BALL = 15, 9, 3
+
+    def __init__(self, t):
+        self.t = t
+        src = open(os.path.join(HERE, '..', 'examples', 'game.c')).read()
+        self.data = {n: [int(v, 16) for v in re.findall('0x[0-9a-f]+', body)]
+                     for n, body in re.findall(r' (\w+)\[\] = \{([^}]*)\}', src)}
+        self.fg = [[7] * 40 for _ in range(200)]
+        self.bg = [[0] * 40 for _ in range(200)]
+        self.bits = [[0] * 40 for _ in range(200)]
+        random = 1
+        for y in range(48, 200, 2):
+            random = random * 141 + 3 & 255
+            column = random % 40
+            random = random * 141 + 3 & 255
+            self.fg[y][column], self.bits[y][column] = (7, 6, 8, 8)[random & 3], 0x80 >> (random >> 5)
+        self.bits[46] = [0xff] * 40
+        self.frames, self.incomplete, self.path = 0, 0, []
+        self.last, self.waiting, self.score = None, [], 0
+
+    def row(self, y, sprites=()):
+        """Pixels of a line. sprites: x, bytes, mask, color"""
+        fg, bits = list(self.fg[y]), list(self.bits[y])
+        for x, data, mask, color in sprites:
+            n, shift = len(data) + 1, x & 7
+            d, m = (int.from_bytes(bytes(v), 'big') << 8 >> shift for v in (data, mask))
+            for i in range(n):
+                db, mb = (v >> 8 * (n - 1 - i) & 255 for v in (d, m))
+                if mb:
+                    c = x // 8 + i
+                    fg[c], bits[c] = color, bits[c] & ~mb | db
+        return b''.join(self.color[fg[c] if bits[c] >> k & 1 else self.bg[y][c]]
+                        for c in range(40) for k in range(7, -1, -1))
+
+    def picture(self, ship, color, ball, score):
+        p = list(self.background)
+        for i in range(16, 24):
+            p[i] = self.scores[score]
+        for y in set(range(ship[1], ship[1] + 16)) | set(range(ball[1], ball[1] + 8)):
+            p[y] = self.line(y, ship, color, ball)
+        return p
+
+    def find(self, rows, color):
+        """Possible positions of the sprite with this color. It also recolors the background up to
+        7 pixels left of it."""
+        for y in range(48, 200):
+            if self.color[color] in rows[y]:
+                xs = [x for x in range(320) if rows[y][4 * x:4 * x + 4] == self.color[color]]
+                return [(x, y) for x in range(max(0, xs[0] - 16), xs[0] + 8)]
+        return []
+
+    def exact(self, rows):
+        """Ship, its color, ball, score, if the picture is complete."""
+        color = self.FIRE if any(self.color[self.FIRE] in r for r in rows[48:]) else self.ORANGE
+        if rows[16] not in self.scores:
+            return None
+        score = self.scores.index(rows[16])
+        ships = [p for p in self.find(rows, color) if p[0] <= 304 and p[1] <= 184]
+        balls = [p for p in self.find(rows, self.BALL) if p[0] <= 312 and p[1] <= 192]
+        if not ships or not balls:
+            return None
+        # First use the lines containing only one of them.
+        y, by = ships[0][1], balls[0][1]
+        ships = [p for p in ships if all(self.line(j, p, color, None) == rows[j]
+                                         for j in range(y, y + 16) if not by <= j < by + 8)]
+        balls = [p for p in balls if all(self.line(j, None, color, p) == rows[j]
+                                         for j in range(by, by + 8) if not y <= j < y + 16)]
+        fitting = [(s, color, b, score) for s in ships for b in balls if self.picture(s, color, b, score) == rows]
+        assert len(fitting) < 2
+        return fitting[0] if fitting else None
+
+    def line(self, y, ship, color, ball):
+        """Line y with the ship and the ball, each of them can be None."""
+        s, m, b = self.data['ship_pixels'], self.data['ship_mask'], self.data['ball_pixels']
+        sprites = []
+        if ball and 0 <= y - ball[1] < 8:
+            i = y - ball[1]
+            sprites.append((ball[0], b[i:i + 1], b[i:i + 1], self.BALL))
+        if ship and 0 <= y - ship[1] < 16:
+            i = 2 * (y - ship[1])
+            sprites.append((ship[0], s[i:i + 2], m[i:i + 2], color))
+        return self.row(y, sprites)
+
+    def start(self):
+        t = self.t
+        orange = 0xee40 if t.model in ('MO6', 'PC128', 'TO8', 'TO8D', 'TO9', 'TO9+') else 0xec80
+        self.color = {n: struct.pack('=H', c) * 2 for n, c in self.RAW.items()}
+        self.color[self.ORANGE] = struct.pack('=H', orange) * 2
+        self.background = [self.row(y) for y in range(200)]
+        empty = self.color[0] * 320
+        block = self.color[0] + self.color[2] * 6 + self.color[0]
+        self.scores = [empty[:128] + block * n + empty[128 + 32 * n:] for n in range(33)]
+
+    def run(self, frames, *joystick):
+        """Run with these buttons, check every picture."""
+        t = self.t
+        t.joysticks[0] = set(joystick)
+        for _ in range(frames):
+            t.run(1)
+            self.frames += 1
+            assert t.pixel(-4, 100) == BLUE and t.pixel(323, 207) == BLUE, 'border'
+            rows = [t.frame[2 * ((16 + 2 * y) * WIDTH + 16):2 * ((16 + 2 * y) * WIDTH + 656)] for y in range(200)]
+            if self.last and rows == self.last[1]:
+                state = self.last[0]
+            else:
+                state = self.exact(rows)
+            if state is None:
+                self.waiting.append(rows)
+                continue
+            # The pictures before this one consist of a part of it and the rest of the last one.
+            for w in self.waiting:
+                if not (self.last and len(self.waiting) == 1 and self.cut(w, rows, self.last[1])):
+                    self.incomplete += 1
+                    if os.environ.get('EMU_DEBUG'):
+                        print(self.frames, len(self.waiting), state, self.last and self.last[0],
+                              [i for i in range(200) if w[i] != rows[i]], [i for i in range(200) if self.last and w[i] != self.last[1][i]])
+            self.waiting, self.last = [], (state, rows)
+            self.path.append(state)
+        return self.last and self.last[0]
+
+    @staticmethod
+    def cut(rows, new, old):
+        i = next(i for i in range(200) if rows[i] != new[i])
+        return Graphics.mixed(rows[i], new[i], old[i]) and rows[i + 1:] == old[i + 1:]
+
+    def play(self):
+        self.start()
+        self.run(10)
+        t = self.t
+        t.joysticks[1] = {'left', 'up', 'fire'}      # must not have an effect
+        ship, color, ball, score = self.run(10)
+        assert (ship, color) == ((152, 120), self.ORANGE), 'start: %s' % (self.last[0],)
+        t.joysticks[1] = set()
+        for buttons, axis, limit in ((['left'], 0, 0), (['right'], 0, 304), (['up'], 1, 48), (['down'], 1, 184),
+                                     (['left', 'up', 'fire'], 0, 0)):
+            before = len(self.path)
+            ship, color, ball, score = self.run(250 if t.model == 'TO7/70' else 150, *buttons)
+            assert ship[axis] == limit, '%s: %s' % (buttons, ship)
+            assert color == (self.FIRE if 'fire' in buttons else self.ORANGE), 'button'
+            moved = [s[0] for s in self.path[before:]]
+            if len(buttons) == 1:
+                assert len({m[1 - axis] for m in moved}) == 1, 'moved in the wrong direction'
+                assert len({m[axis] for m in moved}) > 15, 'does not move step by step'
+        assert ship == (0, 48)
+        target, frames = score + 3, 0
+        while score < target:       # hunt the ball
+            assert frames < 1500, 'did not catch the ball'
+            buttons = [b for b, on in (('left', ball[0] < ship[0] - 3), ('right', ball[0] > ship[0] + 8),
+                                       ('up', ball[1] < ship[1] - 3), ('down', ball[1] > ship[1] + 8)) if on]
+            ship, color, ball, score = self.run(2, *buttons)
+            frames += 2
+        ship = self.run(250 if t.model == 'TO7/70' else 150, 'left')[0]
+        self.run(5)
+        t.keyboard(True, CURSOR['right'], 0, 0)
+        moved = self.run(20)[0]
+        t.keyboard(False, CURSOR['right'], 0, 0)
+        assert moved[0] > ship[0] == 0 and moved[1] == ship[1], 'cursor key: %s, %s' % (ship, moved)
+        self.run(20)
+        limit = self.frames * 2 // 5 if t.model == 'TO7/70' else 0
+        assert self.incomplete <= limit, '%d of %d frames incomplete' % (self.incomplete, self.frames)
+        return '%d of %d frames incomplete' % (self.incomplete, self.frames) if self.incomplete else ''
+
+
+# --- one computer, one program -----------------------------------------------------
+def run(model, program, out):
+    medium = out + os.path.splitext(program)[1]
+    shutil.copy(program, medium)        # the emulator opens cassettes for writing
+    cassette = program.endswith('.k7')
+    t = Thomson(model, medium)
+    try:
+        t.run(500)
+        if BASIC[model]:
+            t.key(BASIC[model])
+            t.run(400)
+        if cassette:
+            # BASIC of the TO8 and TO9 has already read a part of the cassette.
+            t.insert(medium)
+            t.type('LOADM\n')
+            t.run(900)
+        text, note = Text(), ''
+        for name in ('ED', 'TOTO'):     # start it twice
+            if cassette:
+                t.type('EXEC\n')
+            t.run(200)
+            if 'hello' in program:
+                # Depending on the computer, keys make the same sound as the beep: count both.
+                sounds = []
+                for keys, frames in ((name[:-1], 50), (name[-1], 50), ('\n', 200)):
+                    t.sound.clear()
+                    t.type(keys)
+                    t.run(frames)
+                    sounds.append(sum(a != b for a, b in zip(t.sound, t.sound[1:])))
+                assert 14 <= sounds[2] - sounds[1] <= 20, 'no beep: %s' % sounds
+                text.check(t, ['HELLO FROM DEVKITMOTO', 'YOUR NAME? ' + name,
+                               'HELLO %s, 6809 * 2 = 13618' % name] + ['OK'] * cassette)
+            elif 'game' in program:
+                note = Game(t).play()
+                t.png(out + '.png')
+                t.key(' ')
+                t.run(200)
+                assert t.pixel(-4, 100) == CYAN and t.pixel(160, 190) == CYAN, 'still running'
+                if cassette:
+                    text.check(t, ['OK'])
+            else:
+                graphics = Graphics(t)
+                balls, bad = set(), 0
+                for _ in range(10):     # start with a picture that is complete
+                    t.run(1)
+                    try:
+                        graphics.ball(t)
+                        break
+                    except AssertionError:
+                        pass
+                for _ in range(100):
+                    t.run(1)
+                    try:
+                        balls.add(graphics.ball(t))
+                    except AssertionError as e:
+                        bad += 1
+                        error = e
+                # Theodore 3.2 has no blanking register on the TO7/70: the ball is not synchronized.
+                assert bad <= (30 if model == 'TO7/70' else 0), '%d of 100 frames, the last: %s' % (bad, error)
+                assert len(balls) >= 20, 'only %d positions' % len(balls)
+                t.png(out + '.png')
+                t.key(' ')
+                t.run(200)
+                assert t.pixel(-4, 100) == CYAN and t.pixel(160, 102) == CYAN, 'still running'
+                if cassette:
+                    text.check(t, ['OK'])
+            if not cassette:
+                break
+        if 'graphics' in program and bad:
+            note = '%d of 100 frames incomplete' % bad
+        return 'passed' + (', ' + note if note else '')
+    except AssertionError as e:
+        return 'FAILED: %s' % e
+    finally:
+        t.png(out + '_end.png')
+
+
+def main(directory):
+    os.makedirs(os.path.join(BUILD, 'emu'), exist_ok=True)
+    jobs = [(m, 'to770' if m.startswith('TO') else 'mo5', p + '.k7') for m in MODELS for p in PROGRAMS]
+    jobs += [('TO7/70', 'to770', p + '.rom') for p in PROGRAMS]
+    jobs.sort(key=lambda j: PROGRAMS.index(j[2].split('.')[0]), reverse=True)     # the slowest first
+
+    def job(j):
+        model, sub, program = j
+        out = os.path.join(BUILD, 'emu', model.replace('/', '').replace('+', 'P') + '_' + program.replace('.', '_'))
+        # one process each, as the core has global variables
+        o = subprocess.run([sys.executable, os.path.abspath(__file__), '--run', model,
+                            os.path.join(directory, sub, program), out],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8').stdout
+        return '%-7s %-13s %s' % (model, program, o.strip())
+
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
+        results = list(pool.map(job, jobs))
+    print('\n'.join(sorted(results)))
+    failed = sum('passed' not in r for r in results)
+    print('%d of %d passed' % (len(results) - failed, len(results)))
+    return failed != 0
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['--run']:
+        print(run(*sys.argv[2:]))
+    else:
+        sys.exit(main(os.path.abspath(sys.argv[1]) if sys.argv[1:] else BUILD))

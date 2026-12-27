@@ -1,0 +1,48 @@
+;--------------------------------------------------------------------------
+;  hw.inc - hardware addresses of Thomson TO computers
+;
+;  This library is free software; you can redistribute it and/or modify it
+;  under the terms of the GNU General Public License as published by the
+;  Free Software Foundation; either version 2, or (at your option) any
+;  later version.
+;
+;  This library is distributed in the hope that it will be useful,
+;  but WITHOUT ANY WARRANTY; without even the implied warranty of
+;  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+;  GNU General Public License for more details.
+;
+;  You should have received a copy of the GNU General Public License
+;  along with this library; see the file COPYING. If not, write to the
+;  Free Software Foundation, 51 Franklin Street, Fifth Floor, Boston,
+;  MA 02110-1301, USA.
+;
+;  As a special exception, if you link this library with other files,
+;  some of which are compiled with SDCC, to produce an executable,
+;  this library does not by itself cause the resulting executable to
+;  be covered by the GNU General Public License. This exception does
+;  not however invalidate any other reasons why the executable file
+;  might be covered by the GNU General Public License.
+;--------------------------------------------------------------------------
+
+VRAM	.equ	0x4000	; screen, 200 lines of 40 bytes
+PRC	.equ	0xe7c3	; bit 0: video memory bank, bits 4 - 6 and 2: border color (only TO7/70)
+SYS2	.equ	0xe7dd	; bits 0 - 3: border color, TO8, TO9+: 6 - 7: page
+SYS2R	.equ	0xe7e4	; TO8, TO9+: bits 4 - 7 of SYS2
+MODEL	.equ	0xfff0	; 0: TO7, 1: TO7/70, 2: TO9, 3: TO8, TO8D, 6: TO9+
+VSYNC	.equ	0xe7e7	; bit 7: 0 during the vertical blanking
+JOYDIR	.equ	0xe7cc	; 0: pressed. Bits 0 - 3: up, down, left, right, 4 - 7: second joystick
+JOYFIRE	.equ	0xe7cd	; 0: pressed. Bit 6: button, 7: button of the second joystick
+JOYCA	.equ	0xe7ce	; bit 2: JOYDIR is 1: data, 0: direction
+JOYCB	.equ	0xe7cf	; bit 2: the same for JOYFIRE
+; Select the video memory bank at VRAM. Destroys a.
+	.macro	PIXELS
+	lda	PRC
+	ora	#0x01
+	sta	PRC
+	.endm
+
+	.macro	COLORS
+	lda	PRC
+	anda	#0xfe
+	sta	PRC
+	.endm
