@@ -49,3 +49,35 @@ DKCO	.equ	0xa004	; its entry, sets dp
 	anda	#0xfe
 	sta	PRC
 	.endm
+; Mouse. The monitor of the MO5 does not support it.
+MOUSEFLAG	.equ	0x2079
+MOUSEX	.equ	0x207a
+MOUSEY	.equ	0x207c
+	.macro	MOUSEMODEL
+	lda	MODEL
+	cmpa	#1
+	.endm
+	.macro	GETMOUSE
+	swi
+	.db	0x40
+	.endm
+	.macro	GETBUTTONS
+	swi
+	.db	0x3e
+	.endm
+; Sound is off if bit 2 of port A is set on the MO6. On the MO5, this is the border.
+	.macro	UNMUTE
+	lda	MODEL
+	anda	#0x01
+	lsla
+	lsla
+	anda	0xa7c0		; 0 on the MO5
+	tfr	a,b
+	comb
+	andb	0xa7c0
+	stb	0xa7c0
+	.endm
+	.macro	MUTE		; a: result of UNMUTE
+	ora	0xa7c0
+	sta	0xa7c0
+	.endm

@@ -1,15 +1,19 @@
-"""Run the examples (hello, graphics, game, modes, disk, banks, pen), test/disktest.c and banktest.c on all computers of the emulator Theodore and check the picture.
+"""Run the examples (hello, graphics, game, modes, disk, banks, pen, mouse, sound,
+picture) and test/*test.c
+on all computers of the emulator Theodore and check the picture.
 
 usage: THEODORE=path/theodore_libretro.dll python test/emu.py [directory]
 The directory contains mo5/*.k7, to770/*.k7, to770/*.rom and to8/*.k7, default: build.
 Results and pictures are written to build/emu.
 """
+import cmath
 import os
 import re
 import shutil
 import struct
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,7 +23,7 @@ from thomson import BASIC, CURSOR, HEIGHT, MODELS, WIDTH, Thomson, native  # noq
 BUILD = os.path.join(os.path.dirname(HERE), 'build')
 PROGRAMS = 'hello', 'graphics', 'game'
 TO8 = 'TO8', 'TO8D', 'TO9+'
-MORE = 'modes', 'disk', 'disktest', 'banks', 'banktest', 'pen'
+MORE = 'modes', 'disk', 'disktest', 'banks', 'banktest', 'pen', 'mouse', 'mousetest', 'sound', 'soundtest', 'picture'
 CYAN, BLUE = (0, 255, 255), (0, 0, 255)
 
 
@@ -460,6 +464,146 @@ class Pen:
         t.run(100)
 
 
+# --- examples/mouse.c -------------------------------------------------------------------
+MOUSE = 'MO6', 'PC128', 'TO8', 'TO8D', 'TO9+'
+ARROW = 0x80, 0xc0, 0xe0, 0xf0, 0xf8, 0xfc, 0xfe, 0xf8, 0xd8, 0x8c, 0x0c, 0x06
+
+
+class Mouse:
+    def __init__(self, t):
+        self.t = t
+
+    def play(self):
+        t = self.t
+        door = [(0, 255, 0), (255, 0, 0)]
+        t.pen = (10, 10, False)
+        t.run(50)
+        for mx, my in (64, 80), (103, 119), (104, 100), (63, 100), (237, 77), (0, 0), (315, 195):
+            t.pen = (mx, my, False)
+            t.run(30)
+            t.pen = (mx, my, True)
+            t.run(30)
+            if 64 <= mx < 104 and 80 <= my < 120:
+                door.reverse()
+            for y in range(200):
+                for x in range(320):
+                    color = (door[1] if 200 <= x < 264 and 40 <= y < 160 else
+                             BLUE if 64 <= x < 104 and 80 <= y < 120 else (255, 255, 255))
+                    if 0 <= x - mx < 8 and 0 <= y - my < 12 and ARROW[y - my] << (x - mx) & 0x80:
+                        color = (0, 0, 0)
+                    assert t.pixel(x, y) == color, 'mouse at %d, %d: %d, %d: %s' % (mx, my, x, y, t.pixel(x, y))
+        t.pen = None
+        t.key(' ')
+        t.run(100)
+
+
+# --- test/soundtest.c, examples/sound.c ---------------------------------------------------
+RATE = 22050
+
+
+def levels(t):
+    """The samples of the emulator as levels of the DAC."""
+    return [round((s + 32768) * 63 / 65535) for s in t.sound]
+
+
+def strength(data, hz):
+    c = sum((v - 31) * cmath.exp(-2j * cmath.pi * hz * i / RATE) for i, v in enumerate(data))
+    return abs(c) / len(data)
+
+
+class Sound:
+    def __init__(self, t):
+        self.t = t
+
+    def play(self):
+        t = self.t
+        # The key makes a sound, too: the program starts to play while it is still held down.
+        t.sound.clear()
+        t.key(' ', 2)
+        t.run(60)
+        data = levels(t)
+        steps = [v for i, v in enumerate(data) if i == 0 or v != data[i - 1]]
+        assert any(steps[i:i + 64] == list(range(64)) for i in range(len(steps))), 'ramp: %s' % steps[-70:]
+        end = max(i for i, v in enumerate(data) if v == 63)
+        start = max(i for i, v in enumerate(data) if v == 1 and i < end)
+        length = (end - start) / RATE * 1000        # 992 samples of 123 cycles are 122 ms
+        assert 119 < length < 125, 'ramp: %.1f ms' % length
+
+        t.sound.clear()
+        t.key(' ', 2)
+        t.run(60)
+        data = levels(t)
+        rising = [i for i in range(1, len(data)) if data[i] == 21 and data[i - 1] == 0]
+        hz = (len(rising) - 1) / (rising[-1] - rising[0]) * RATE
+        assert 437 < hz < 443 and 216 <= len(rising) <= 222, 'tone: %.1f Hz, %d periods' % (hz, len(rising))
+
+        t.sound.clear()
+        t.key(' ', 2)
+        t.run(60)
+        data = levels(t)
+        used = [i for i, v in enumerate(data) if v == 63]
+        data = data[used[0]:used[-1] + 1]
+        assert set(data) == {0, 21, 42, 63}, 'chord: %s' % sorted(set(data))
+        assert 0.47 < len(data) / RATE < 0.51, 'chord: %.3f s' % (len(data) / RATE)
+        for hz in 262, 1000, 784:
+            assert strength(data, hz) > 4, 'chord: %d Hz %.1f' % (hz, strength(data, hz))
+        for hz in 220, 330, 440, 660, 880:
+            assert strength(data, hz) < 1, 'chord: %d Hz %.1f' % (hz, strength(data, hz))
+        t.key(' ')
+        t.run(50)
+
+
+# --- examples/picture.c -------------------------------------------------------------------
+def read_png(path):
+    """Only files written by motopic -o."""
+    data, pos, packed = open(path, 'rb').read(), 8, b''
+    while pos < len(data):
+        n, name = struct.unpack_from('>I4s', data, pos)
+        if name == b'IHDR':
+            width, height = struct.unpack_from('>II', data, pos + 8)
+        elif name == b'IDAT':
+            packed += data[pos + 8:pos + 8 + n]
+        pos += n + 12
+    raw, line = zlib.decompress(packed), 3 * width + 1
+    return [[tuple(raw[y * line + 1 + 3 * x:][:3]) for x in range(width)] for y in range(height)]
+
+
+class Picture:
+    """The screen has to be the same as the previews."""
+
+    def __init__(self, t, directory):
+        self.t = t
+        self.picture, self.part = (read_png(os.path.join(directory, n)) for n in ('picture.png', 'part.png'))
+
+    def check(self, name, want):
+        raw = {}
+        for y in range(200):
+            for x in range(320):
+                r, g, b = want[y][x]
+                if (r, g, b) == (239, 147, 0) and self.t.model not in ('MO5', 'TO7/70'):
+                    g = 203     # orange differs between the computers
+                color = r << 8 & 0xf800 | g << 3 & 0x7e0 | b >> 3
+                got = Graphics.raw(self.t, x, y)
+                assert got == color, '%s: %d, %d: %04x instead of %04x' % (name, x, y, got, color)
+                raw[color] = 1
+        assert len(raw) >= 8, '%s: only %d colors' % (name, len(raw))
+
+    def play(self, out):
+        t = self.t
+        t.run(400)
+        self.check('picture', self.picture)
+        t.png(out + '_1.png')
+        t.key(' ')
+        t.run(300)
+        want = [list(row) for row in self.picture]
+        for y, row in enumerate(self.part):
+            want[48 + y][64:64 + len(row)] = row
+        self.check('part', want)
+        t.png(out + '_2.png')
+        t.key(' ')
+        t.run(200)
+
+
 # --- examples/disk.c, test/disktest.c ---------------------------------------------------
 FILES = {'LONG.DAT': 5000, 'BLOCK.DAT': 2040, 'A.B': 255, 'NAME': 256, 'EMPTY.DAT': 0}
 
@@ -515,6 +659,9 @@ def run(model, program, out):
             t.insert(medium)
             t.type('LOADM\n')
             t.run(max(900, os.path.getsize(medium) // 3))
+        if 'picture' in program:
+            shutil.copy(os.path.splitext(program)[0] + '.fd', out + '.fd')
+            t.insert(out + '.fd')
         if 'disk' in program:
             if 'disktest' in program:
                 disk(out)
@@ -554,6 +701,34 @@ def run(model, program, out):
             elif 'pen' in os.path.basename(program):
                 Pen(t).play()
                 text.check(t, ['OK'])
+            elif 'mousetest' in program:
+                if model not in MOUSE:
+                    text.check(t, ['MOUSE 0 0', 'OK'])
+                else:
+                    t.pen = (123, 45, True)
+                    t.run(20)
+                    t.key(' ')
+                    t.run(60)
+                    t.pen = None
+                    text.check(t, ['MOUSE 0 1', '1 123 45 3', '0 0', 'OK'])
+            elif 'mouse' in program:
+                if model in MOUSE:
+                    Mouse(t).play()
+                    text.check(t, ['OK'])
+                else:
+                    text.check(t, ['NO MOUSE ON THIS COMPUTER', 'OK'])
+            elif 'picture' in program:
+                if model == 'TO7/70':
+                    text.check(t, ['NO DISK CONTROLLER', 'OK'])
+                else:
+                    Picture(t, os.path.dirname(program)).play(out)
+                    text.check(t, ['OK'])
+            elif 'soundtest' in program:
+                Sound(t).play()
+                text.check(t, ['DAC 1', 'DAC 1', 'OK'])
+            elif 'sound' in program:
+                t.run(500)
+                text.check(t, ['MUSIC', 'DOOR', 'OK'])
             elif 'banks' in program:
                 if model.startswith('TO'):
                     Banks(t).play()

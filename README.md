@@ -143,6 +143,26 @@ To return to text, write `MOTO_CHAR_CLS` and `MOTO_CHAR_CURSOR_ON` using `putcha
 
 Interrupt handlers are not supported yet, other video modes only on the TO8, TO8D and TO9+.
 
+## Pictures
+
+`bin/motopic` converts PNG files. For each group of 8 pixels in a line, it chooses the two colors that fit
+best, uses ordered dithering, and packs the result. See `examples/picture.c`, which loads its pictures from a disk.
+
+    bin/motopic -m to8 -s 256x160 -o preview.png photo.png scene.pic
+    bin/motopic -m to8 -s 256x160 -r 64,48,32,40 -p scene.pic photo2.png door.pic
+
+* `-m mo5`, `-m to770`, `-m to8`: the computer. `to8` also chooses the best colors for each picture.
+* `-s`: size, up to 320x200. `-r x,y,width,height`: only a part, e.g. to open a door in a picture that is
+  already shown. On the TO8, `-p` uses the colors of that picture.
+* `-d 0`: no dithering, e.g. for drawings. `-o`: preview as PNG
+* `moto_unpack (column, y, picture)` shows a picture. On the TO8, call
+  `moto_palette_load (MOTO_PICTURE_PALETTE (picture))` before.
+
+The example needs 3.9 KB (MO5, TO7/70) or 4.7 KB (TO8) for 320 x 200 pixels instead of 16 KB. The TO8 has no
+dark shades between black and about 40 % brightness, so dark parts are a mixture with black there.
+
+The pictures were compared with the previews in Theodore, on all computers with a disk controller there, which
+excludes the TO7/70.
 ## Video modes of the TO8, TO8D and TO9+
 
 With `MODEL=to8`, `motogfx.h` has additional functions, see `examples/to8/modes.c`. The programs
@@ -208,8 +228,40 @@ colors, so the areas to touch should not be black. Reading the position takes up
 wait for the button. In the mode with 640 pixels of the TO8, x is 0 to 639.
 
 This was tested in Theodore on all computers except for the mode with 640 pixels. Theodore replaces the
-part of the monitor that measures the position, so the brightness and the time were not tested. The mouse
-is not supported yet.
+part of the monitor that measures the position, so the brightness and the time were not tested.
+
+## Mouse
+
+On the MO6, PC128, TO8, TO8D and TO9+, see `examples/mouse.c`:
+
+* `moto_mouse_on`: call this first. Returns 0 if the computer does not support a mouse.
+* `moto_mouse (&x, &y)`: position, starting in the center of the screen
+* `moto_mouse_buttons`: bit 0: first button, bit 1: second button
+* `moto_mouse_off`: call this at the end
+
+The mouse uses the connector of the joysticks, so do not call `moto_joystick` while it is on. The
+computer cannot find out whether a mouse is connected. The MO5 and TO7/70 have no mouse routines in the
+monitor, and the mouse of the TO9 has its own connector: `moto_mouse_on` returns 0 there.
+
+This was tested in Theodore, which replaces the routines of the monitor. The original routines of the TO8
+and TO9+ were tested using a modified Theodore with the mouse signals described in the source code of MAME.
+Those of the MO6 and PC128 were not, and no real mouse was tested.
+
+## Sound
+
+Besides `moto_beep`, `motosnd.h` plays sounds using the 6 bit DAC, see `examples/sound.c`. The DAC is part of
+the extension for games and music on the MO5, TO7/70 and TO9, and built into the other computers.
+
+* `moto_dac_on`: call this first. Returns 0 without a DAC. `moto_dac_off`: call this at the end
+* `moto_tones (tone1, tone2, tone3, ms)`: three square waves, using notes (`MOTO_A * 2`) or `MOTO_HZ (440)`
+* `moto_sample (samples, count, delay)`: samples of one byte each, 0 to 63, see `MOTO_SAMPLE_RATE`
+* `moto_dac (level)`: only set the level
+
+There is no sound hardware except for the DAC: the CPU is busy until a sound ends, and interrupts are disabled.
+One second at 8000 Hz needs 8000 bytes. The DAC and the mouse cannot be used at the same time.
+
+The samples, the frequency and duration of tones, and chords were checked in Theodore on all computers. The
+direction register of the PIA and a TO9 without the extension were tested using a modified Theodore.
 
 ## RAM banks
 

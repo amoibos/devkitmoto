@@ -49,3 +49,31 @@ DKCO	.equ	0xe82a	; its entry in the monitor, sets dp
 	anda	#0xfe
 	sta	PRC
 	.endm
+; Mouse. The monitor of the TO7/70 and TO9 does not support it.
+MOUSEFLAG	.equ	0x6074
+MOUSEX	.equ	0x60d8
+MOUSEY	.equ	0x60d6
+	.macro	MOUSEMODEL
+	lda	MODEL
+	cmpa	#3
+	beq	. + 4
+	cmpa	#6
+	.endm
+	.macro	GETMOUSE
+	jsr	0xec06
+	.endm
+	.macro	GETBUTTONS
+	jsr	0xec09
+	.endm
+; Sound is off if bit 3 of the control register of the 6846 is set.
+	.macro	UNMUTE
+	lda	0xe7c1
+	tfr	a,b
+	andb	#0xf7
+	stb	0xe7c1
+	anda	#0x08
+	.endm
+	.macro	MUTE		; a: result of UNMUTE
+	ora	0xe7c1
+	sta	0xe7c1
+	.endm

@@ -44,8 +44,9 @@ LIBDIR   = lib/$(MODEL)
 OBJDIR   = build/$(MODEL)
 MOTOBIN  = bin/motobin
 MOTODISK = bin/motodisk
+MOTOPIC  = bin/motopic
 LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey pen beep $(EXTRA) \
-             vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw disk file bank))
+             vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw unplane unpack disk file bank mouse dac))
 HEADERS  = $(wildcard include/*.h)
 PROGRAMS = $(basename $(wildcard examples/*.c examples/$(MODEL)/*.c)) $(PROG)
 VPATH    = $(sort $(dir $(PROGRAMS))) test
@@ -55,7 +56,7 @@ MODELDEF = $(shell echo $(MODEL) | tr a-z A-Z)
 # --no-std-crt0 is also needed when compiling the module with main ()
 CFLAGS6809 = -mmc6809 --no-std-crt0 $(SDCCFLAGS) -Iinclude -D__MOTO_$(MODELDEF)
 
-all: $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib $(MOTOBIN) $(MOTODISK) $(K7) $(OBJDIR)/disk.fd $(OBJDIR)/disktest.k7 $(OBJDIR)/banktest.k7
+all: $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib $(MOTOBIN) $(MOTODISK) $(MOTOPIC) $(K7) $(OBJDIR)/disk.fd $(OBJDIR)/picture.fd $(OBJDIR)/disktest.k7 $(OBJDIR)/banktest.k7 $(OBJDIR)/mousetest.k7 $(OBJDIR)/soundtest.k7
 
 $(MOTOBIN): tools/motobin.c
 	@mkdir -p $(@D)
@@ -64,6 +65,20 @@ $(MOTOBIN): tools/motobin.c
 $(MOTODISK): tools/motodisk.c
 	@mkdir -p $(@D)
 	$(CC) -std=c99 -O2 -Wall -o $@ $<
+
+$(MOTOPIC): tools/motopic.c
+	@mkdir -p $(@D)
+	$(CC) -std=c99 -O2 -Wall -o $@ $< -lm
+
+$(OBJDIR)/%.pic: examples/%.png $(MOTOPIC)
+	@mkdir -p $(@D)
+	$(MOTOPIC) -m $(MODEL) -o $(OBJDIR)/$*.png $< $@
+
+$(OBJDIR)/part.pic: examples/picture.png $(OBJDIR)/picture.pic $(MOTOPIC)
+	$(MOTOPIC) -m $(MODEL) -r 64,48,192,104 -d 0 $(if $(filter to8,$(MODEL)),-p $(OBJDIR)/picture.pic) -o $(OBJDIR)/part.png $< $@
+
+$(OBJDIR)/picture.fd: $(OBJDIR)/picture.pic $(OBJDIR)/part.pic $(MOTODISK)
+	$(MOTODISK) $@ $(OBJDIR)/picture.pic $(OBJDIR)/part.pic
 
 $(OBJDIR)/disk.fd: examples/disk.txt $(MOTODISK)
 	@mkdir -p $(@D)

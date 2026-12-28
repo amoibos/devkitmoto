@@ -60,6 +60,17 @@ unsigned char moto_joystick (unsigned char number);
 unsigned char moto_pen (unsigned int *x, unsigned char *y);
 unsigned char moto_pen_button (void);
 
+/* Mouse: MO6, PC128, TO8, TO8D and TO9+. It uses the connector of the
+   joysticks: do not call moto_joystick meanwhile.
+   moto_mouse_on returns 1, or 0 if the computer does not support a mouse. It
+   cannot find out if one is connected. Call moto_mouse_off before the end. */
+unsigned char moto_mouse_on (void);
+void moto_mouse_off (void);
+/* Returns 1 and the position (x: 0 to 319, y: 0 to 199), or 0 without a mouse. */
+unsigned char moto_mouse (unsigned int *x, unsigned char *y);
+/* Bit 0: first button, bit 1: second button */
+unsigned char moto_mouse_buttons (void);
+
 /* Short beep */
 void moto_beep (void);
 

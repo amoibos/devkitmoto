@@ -100,6 +100,17 @@ void moto_fill (unsigned char column, unsigned char y, unsigned char width, unsi
 /* Only set the attributes. */
 void moto_paint (unsigned char column, unsigned char y, unsigned char width, unsigned char height);
 
+/* Show a picture made by bin/motopic. There are no checks of the position, the
+   picture has to be inside of the screen. Returns 0 if it was made for the
+   other family of computers (MO or TO), else 1. On the TO8, this draws into the
+   page selected by moto_page_draw, and interrupts are disabled meanwhile. */
+unsigned char moto_unpack (unsigned char column, unsigned char y, const unsigned char *picture);
+/* Size of a picture in columns and lines */
+#define MOTO_PICTURE_WIDTH(picture)  ((picture)[0])
+#define MOTO_PICTURE_HEIGHT(picture) ((picture)[1])
+/* Its 16 colors for moto_palette_load, only if it was made using -m to8. Color
+   0 is black, 15 the brightest one. */
+#define MOTO_PICTURE_PALETTE(picture) ((const unsigned int *) ((picture) + 3))
 /* Sprites: objects at any position that keep the background.
 
      static const unsigned char pixels[] = { ... };          bytes, one line after the other
