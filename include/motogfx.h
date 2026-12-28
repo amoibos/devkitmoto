@@ -59,12 +59,12 @@
 #define MOTO_ATTR(fg, bg) ((unsigned char) ((fg) << 4 | (bg)))
 #define MOTO_FG 0xf0 /* bits of the foreground color */
 #define MOTO_BG 0x0f /* bits of the background color */
-#elif defined (__MOTO_TO770)
+#elif defined (__MOTO_TO770) || defined (__MOTO_TO8)
 #define MOTO_ATTR(fg, bg) ((unsigned char) (((fg) & 7) << 3 | ((bg) & 7) | ((fg) & 8 ? 0 : 0x40) | ((bg) & 8 ? 0 : 0x80)))
 #define MOTO_FG 0x78
 #define MOTO_BG 0x87
 #else
-#error Define the computer using -D__MOTO_MO5 or -D__MOTO_TO770
+#error Define the computer using -D__MOTO_MO5, -D__MOTO_TO770 or -D__MOTO_TO8
 #endif
 
 /* The attribute used by the functions below */
@@ -139,5 +139,54 @@ void moto_sprite_show (moto_sprite_t *sprite);
 /* Restore the background. If sprites overlap, hide all of them in reverse
    order before showing them again. */
 void moto_sprite_hide (moto_sprite_t *sprite);
+
+#if defined (__MOTO_TO8)
+/* Only TO8, TO8D and TO9+: video modes, palette and pages.
+
+   The functions above always draw into page 0, and need MOTO_MODE_320X16. The
+   functions below draw into the page selected by moto_page_draw, in all modes. */
+
+/* Video modes. They have 200 lines, and use the colors starting at 0. */
+#define MOTO_MODE_320X16   0x00 /* two colors for each group of 8 pixels */
+#define MOTO_MODE_320X4    0x21 /* 4 colors */
+#define MOTO_MODE_160X16   0x7b /* 16 colors, pixels of double width */
+#define MOTO_MODE_640X2    0x2a /* 2 colors */
+#define MOTO_MODE_PAGE1    0x24 /* 320 pixels, only plane 0: color 0 or 1 */
+#define MOTO_MODE_PAGE2    0x25 /* 320 pixels, only plane 1: color 0 or 2 */
+#define MOTO_MODE_OVERLAY2 0x26 /* 320 pixels, plane 0 (color 1) in front of plane 1 (color 2) */
+#define MOTO_MODE_OVERLAY4 0x3f /* 160 pixels, 4 layers: color 1 is in front, then 2, 3, 4 */
+void moto_mode (unsigned char mode);
+
+/* Palette: 16 of 4096 colors. red, green, blue: 0 to 15. Do this after
+   moto_vsync, as it can disturb the picture. */
+#define MOTO_RGB(red, green, blue) ((unsigned int) (blue) << 8 | (green) << 4 | (red))
+void moto_palette (unsigned char color, unsigned int rgb);
+void moto_palette_load (const unsigned int *colors); /* 16 colors */
+void moto_palette_reset (void);                      /* the usual colors */
+
+/* Pages: 0 and 3 can be used. Page 1 contains the program, page 2 the memory
+   at 0xa000, including the stack. */
+void moto_page_show (unsigned char page);
+void moto_page_draw (unsigned char page);
+
+/* Rectangle, x and width in columns (0 to 39) as for moto_fill. In the modes
+   MOTO_MODE_OVERLAY..., each bit of the color sets or clears one layer: bit 0
+   is the one in front. In MOTO_MODE_320X16, this is the background. */
+void moto_box (unsigned char column, unsigned char y, unsigned char width, unsigned char height, unsigned char color);
+/* Pixel, x: 0 to 159, 319 or 639. Not for MOTO_MODE_320X16, use moto_pset. */
+void moto_plot (unsigned int x, unsigned char y, unsigned char color);
+/* Copy a picture: for each line, the bytes of plane 0, then the bytes of plane 1. */
+void moto_picture (unsigned char column, unsigned char y, unsigned char width, unsigned char height, const unsigned char *data);
+/* Set all bytes of one plane to one value. */
+void moto_plane_fill (unsigned char column, unsigned char y, unsigned char width, unsigned char height, unsigned char plane, unsigned char value);
+
+/* Direct access to the page selected by moto_page_draw, only between
+   moto_page_map and moto_page_unmap. Interrupts are disabled in between. Do
+   not nest them, and do not call the functions above, or those of moto.h. */
+#define MOTO_PLANE0 ((unsigned char *) 0x0000) /* pixels */
+#define MOTO_PLANE1 ((unsigned char *) 0x2000) /* attributes in MOTO_MODE_320X16 */
+void moto_page_map (void);
+void moto_page_unmap (void);
+#endif
 
 #endif

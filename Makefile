@@ -4,12 +4,12 @@
 #   make PROG=dir/game          additionally build dir/game.c
 #   make rom                    additionally build cartridges (only TO)
 #   make test                   run the tests in the simulator uCsim (needs python)
-#   make emutest                run the examples in the emulator Theodore, after building both models;
+#   make emutest                run the examples in the emulator Theodore, after building all models;
 #                               THEODORE is the path of its libretro core
 #
 # SDCC    prefix of the SDCC programs, e.g. /opt/sdcc/bin/
 # SDCCFLAGS, SDLDFLAGS          e.g. to use the headers and libraries of an SDCC that is not installed
-# MODEL   computer to build for: mo5 or to770
+# MODEL   computer to build for: mo5, to770 or to8
 
 MODEL     ?= mo5
 SDCC      ?=
@@ -24,17 +24,27 @@ ORG     = 0x2600
 else ifeq ($(MODEL),to770)
 FAMILY  = to
 ORG     = 0x7000
+else ifeq ($(MODEL),to8)
+FAMILY  = to
+ORG     = 0x7000
 else
 $(error Unknown MODEL $(MODEL))
+endif
+
+# border is replaced on the TO8, as the register also selects the video page
+ifeq ($(MODEL),to8)
+EXTRA   = mode page plot planes
+else
+EXTRA   = border
 endif
 
 LIBDIR   = lib/$(MODEL)
 OBJDIR   = build/$(MODEL)
 MOTOBIN  = bin/motobin
-LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey beep border \
+LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey beep $(EXTRA) \
              vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw))
 HEADERS  = $(wildcard include/*.h)
-PROGRAMS = $(basename $(wildcard examples/*.c)) $(PROG)
+PROGRAMS = $(basename $(wildcard examples/*.c examples/$(MODEL)/*.c)) $(PROG)
 VPATH    = $(sort $(dir $(PROGRAMS))) test
 K7       = $(addprefix $(OBJDIR)/, $(addsuffix .k7, $(notdir $(PROGRAMS))))
 
@@ -59,6 +69,14 @@ $(OBJDIR)/lib/%.rel: src/$(FAMILY)/%.s src/$(FAMILY)/hw.inc
 $(OBJDIR)/lib/%.rel: src/common/%.s src/$(FAMILY)/hw.inc
 	@mkdir -p $(@D)
 	$(SDCC)sdas6809 -plosgff -Isrc/$(FAMILY) $@ $<
+
+$(OBJDIR)/lib/%.rel: src/$(MODEL)/%.s
+	@mkdir -p $(@D)
+	$(SDCC)sdas6809 -plosgff $@ $<
+
+$(OBJDIR)/lib/%.rel: src/$(MODEL)/%.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(SDCC)sdcc $(CFLAGS6809) -c $< -o $@
 
 $(OBJDIR)/lib/%.rel: src/common/%.c $(HEADERS)
 	@mkdir -p $(@D)

@@ -121,7 +121,8 @@ for i, (x, y) in enumerate(PLACES):
 # the byte at 0xfff0 identifies the computer
 SYS2, SYS2R, NEW = PRC & 0xff00 | 0xdd, PRC & 0xff00 | 0xe4, 2 if TO else 1
 FIRE = (0x40, ':E'), (0x80, 'J5')    # joystick buttons, expected output
-for model in (1, 2, 3, 6) if TO else (0, 1):
+TO8 = os.path.basename(os.path.dirname(prog)) == 'to8'
+for model in (3, 6) if TO8 else (1, 2, 3, 6) if TO else (0, 1):
     open('gfxmon.asm', 'w', newline='\n').write('''	.area	MON (ABS)
 	.org	0xf000
 init:	lds	#0x9f00

@@ -18,6 +18,7 @@ have a 6809 or 6809E, for which the same code is generated.
 | TO | TO7/70 | `MODEL=to770`, cartridge tested in DCMOTO and Theodore, cassette (needs the BASIC cartridge) in Theodore |
 | TO | TO8 | `MODEL=to770` programs work in BASIC 1.0 (key C), cassette tested in DCMOTO and Theodore |
 | TO | TO8D, TO9, TO9+ | `MODEL=to770` programs work in BASIC 1.0 (key C, TO9: E), cassette tested in Theodore |
+| TO | TO8, TO8D, TO9+ | `MODEL=to8`: the same, with their video modes, palette and pages. BASIC 1.0 (key C), cassette tested in Theodore |
 | TO | TO7 | not supported: without memory expansion, its RAM ends at 0x7fff |
 
 Nothing was tested on a real computer yet.
@@ -33,6 +34,7 @@ so the same source can be built for further models once they are added:
     make                  # library, tools, examples
     make PROG=dir/game    # also build dir/game.c
     make MODEL=to770 rom  # for the TO7/70, including cartridges
+    make MODEL=to8        # for the TO8, TO8D and TO9+
     make test             # run the tests in the simulator uCsim
 
 devkitMOTO does not contain SDCC. It needs an SDCC with the mc6809 port, which is not part of the
@@ -44,6 +46,7 @@ directories using `-Sdcc` and `-Msys`, or write them to `local.ps1`, see the com
     .\build.ps1
     .\build.ps1 C:/path/game
     .\build.ps1 -Model to770
+    .\build.ps1 -Model to8
     .\build.ps1 -Test
 
 The results are `build/<model>/<name>.k7` (cassette) and `build/<model>/<name>.bin`
@@ -124,7 +127,7 @@ all supported computers. See `examples/graphics.c`.
 The hardware stores one foreground and one background color for each group of 8
 pixels in a line, so drawing also changes the color of its neighbors. The
 colors have the same numbers on MO and TO. Modules using `motogfx.h` have to be
-compiled with `-D__MOTO_MO5` or `-D__MOTO_TO770`; the `Makefile` does this.
+compiled with `-D__MOTO_MO5`, `-D__MOTO_TO770` or `-D__MOTO_TO8`; the `Makefile` does this.
 
 The graphics were tested in DCMOTO on the MO5, MO5E, MO5NR and TO7/70, and in Theodore on all
 computers marked as tested there above. The border color is set by a different register on the MO6, PC128, TO8
@@ -138,7 +141,29 @@ simulation of DCMOTO ("Simuler le clavier") hung while the example was running.
 
 To return to text, write `MOTO_CHAR_CLS` and `MOTO_CHAR_CURSOR_ON` using `putchar`.
 
-Interrupt handlers and other video modes are not supported yet.
+Interrupt handlers are not supported yet, other video modes only on the TO8, TO8D and TO9+.
+
+## Video modes of the TO8, TO8D and TO9+
+
+With `MODEL=to8`, `motogfx.h` has additional functions, see `examples/to8/modes.c`. The programs
+do not work on the TO7/70, and were not made for the TO9. The memory is used as on the TO7/70.
+Cartridges (`.rom`) are built as well, but were not tested on these computers.
+
+* `moto_mode`: 320 x 200 with 4 colors, 160 x 200 with 16 or 640 x 200 with 2, without the
+  limit of two colors in 8 pixels; also modes with 2 or 4 layers, each of them having one color
+* `moto_palette`, `moto_palette_load`, `moto_palette_reset`: 16 of 4096 colors, see `MOTO_RGB`
+* `moto_page_draw`, `moto_page_show`: draw into a page that is not visible, then show it.
+  Only the pages 0 and 3 are free.
+* `moto_box`, `moto_plot`, `moto_picture`, `moto_plane_fill`: draw in all of these modes
+* `moto_page_map`, `moto_page_unmap`: direct access to both planes of a page. This replaces the ROM
+  at 0x0000, so interrupts are disabled in between: without that, the TO8 was reset in Theodore.
+
+The functions described above and the sprites always use page 0 and need `MOTO_MODE_320X16`.
+Before returning to BASIC, select this mode and page 0, and call `moto_palette_reset`.
+
+The modes with 4, 16 and 2 colors, the palette and the pages were tested in Theodore, comparing each
+pixel. Theodore cannot show the modes with layers (`MOTO_MODE_PAGE1`, `PAGE2`, `OVERLAY2`, `OVERLAY4`):
+they follow the source code of MAME and their picture was not checked yet.
 
 ## Sprites
 
@@ -178,7 +203,7 @@ replace it completely: `moto_getkey` returns single characters, e.g. `MOTO_KEY_L
 `test/emu.py` runs all examples in [Theodore](https://github.com/Zlika/theodore) without a
 window, presses keys, moves the joystick, listens to the beep and checks each pixel of the picture, on
 all computers marked as tested in Theodore above. Build
-its libretro core (tested: version 3.2), build both models of devkitMOTO, then:
+its libretro core (tested: version 3.2), build all models of devkitMOTO, then:
 
     THEODORE=path/theodore_libretro.dll make emutest
 

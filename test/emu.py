@@ -1,7 +1,7 @@
-"""Run the examples (hello, graphics, game) on all computers of the emulator Theodore and check the picture.
+"""Run the examples (hello, graphics, game, modes) on all computers of the emulator Theodore and check the picture.
 
 usage: THEODORE=path/theodore_libretro.dll python test/emu.py [directory]
-The directory contains mo5/*.k7, to770/*.k7 and to770/*.rom, default: build.
+The directory contains mo5/*.k7, to770/*.k7, to770/*.rom and to8/*.k7, default: build.
 Results and pictures are written to build/emu.
 """
 import os
@@ -18,6 +18,7 @@ from thomson import BASIC, CURSOR, HEIGHT, MODELS, WIDTH, Thomson  # noqa: E402
 
 BUILD = os.path.join(os.path.dirname(HERE), 'build')
 PROGRAMS = 'hello', 'graphics', 'game'
+TO8 = 'TO8', 'TO8D', 'TO9+'
 CYAN, BLUE = (0, 255, 255), (0, 0, 255)
 
 
@@ -309,6 +310,89 @@ class Game:
         return '%d of %d frames incomplete' % (self.incomplete, self.frames) if self.incomplete else ''
 
 
+# --- examples/to8/modes.c ------------------------------------------------------------
+class Modes:
+    """Pictures as 200 lines of 640 color numbers."""
+    # brightness of the 16 levels in Theodore
+    LEVEL = 0, 100, 127, 147, 163, 179, 191, 203, 215, 223, 231, 239, 243, 247, 251, 255
+    TILE = '33333333 30000001 30222201 30211201 30211201 30222201 30000001 33333333'
+
+    def __init__(self, t):
+        self.t = t
+
+    def check(self, name, picture, palette):
+        def color(rgb):
+            r, g, b = (self.LEVEL[v] for v in rgb)
+            return struct.pack('=H', r << 8 & 0xf800 | g << 3 & 0x7e0 | b >> 3)
+        colors, frame = [color(c) for c in palette], self.t.frame
+        for y in range(200):
+            start = 2 * ((16 + 2 * y) * WIDTH + 16)
+            got, want = frame[start:start + 1280], b''.join(colors[c] for c in picture[y])
+            if got != want:
+                x = next(x for x in range(640) if got[2 * x:2 * x + 2] != want[2 * x:2 * x + 2])
+                raise AssertionError('%s: line %d, pixel %d of 640' % (name, y, x))
+            assert frame[start - 32:start] == colors[0] * 16, '%s: border' % name
+
+    @staticmethod
+    def box(p, column, y, w, h, c):
+        for j in range(y, y + h):
+            p[j][column * 16:(column + w) * 16] = [c] * (w * 16)
+
+    @staticmethod
+    def diagonal(p, width, c):
+        n = 640 // width
+        for i in range(100):
+            for x in (i, width - 1 - i):
+                p[100 + i][x * n:(x + 1) * n] = [c] * n
+
+    def play(self, out):
+        def empty(c=0):
+            return [[c] * 640 for _ in range(200)]
+        t = self.t
+        shades = [(i, i, 4 + i // 2 if i < 8 else 15 - i // 2) for i in range(16)]
+        four = [(0, 0, 3), (2, 5, 8), (12, 8, 4), (15, 15, 10)]
+        t.run(150)
+
+        p = empty()
+        for i in range(16):
+            self.box(p, 4 + i * 2, 20, 2, 60, i)
+        self.diagonal(p, 160, 15)
+        self.check('160 x 200', p, shades)
+        t.png(out + '_1.png')
+
+        def key():
+            t.key(' ')
+            t.run(150)
+        key()
+        p = empty()
+        for i in range(4):
+            self.box(p, 4 + i * 8, 20, 8, 40, i)
+        for y, line in enumerate(self.TILE.split()):
+            p[80 + y] = [int(c) for c in line for _ in (0, 1)] * 40
+        self.diagonal(p, 320, 2)
+        self.check('320 x 200', p, four)
+        t.png(out + '_2.png')
+
+        key()
+        p = empty()
+        self.box(p, 4, 20, 32, 40, 1)
+        self.diagonal(p, 640, 1)
+        self.check('640 x 200', p, four)
+
+        key()
+        self.check('page 0', empty(1), four)
+        key()
+        p = empty(2)
+        self.box(p, 10, 50, 20, 100, 3)
+        self.check('page 3', p, four)
+        # Theodore cannot show the overlay modes.
+        key()
+        key()
+        t.key(' ')
+        t.run(200)
+        assert t.pixel(-4, 100) == CYAN and t.pixel(160, 190) == CYAN, 'still running'
+
+
 # --- one computer, one program -----------------------------------------------------
 def run(model, program, out):
     medium = out + os.path.splitext(program)[1]
@@ -341,6 +425,9 @@ def run(model, program, out):
                 assert 14 <= sounds[2] - sounds[1] <= 20, 'no beep: %s' % sounds
                 text.check(t, ['HELLO FROM DEVKITMOTO', 'YOUR NAME? ' + name,
                                'HELLO %s, 6809 * 2 = 13618' % name] + ['OK'] * cassette)
+            elif 'modes' in program:
+                Modes(t).play(out)
+                text.check(t, ['OK'])
             elif 'game' in program:
                 note = Game(t).play()
                 t.png(out + '.png')
@@ -390,16 +477,17 @@ def main(directory):
     os.makedirs(os.path.join(BUILD, 'emu'), exist_ok=True)
     jobs = [(m, 'to770' if m.startswith('TO') else 'mo5', p + '.k7') for m in MODELS for p in PROGRAMS]
     jobs += [('TO7/70', 'to770', p + '.rom') for p in PROGRAMS]
-    jobs.sort(key=lambda j: PROGRAMS.index(j[2].split('.')[0]), reverse=True)     # the slowest first
+    jobs += [(m, 'to8', p + '.k7') for m in TO8 for p in PROGRAMS + ('modes',)]
+    jobs.sort(key=lambda j: (PROGRAMS + ('modes',)).index(j[2].split('.')[0]), reverse=True)     # the slowest first
 
     def job(j):
         model, sub, program = j
-        out = os.path.join(BUILD, 'emu', model.replace('/', '').replace('+', 'P') + '_' + program.replace('.', '_'))
+        out = os.path.join(BUILD, 'emu', model.replace('/', '').replace('+', 'P') + '_' + sub + '_' + program.replace('.', '_'))
         # one process each, as the core has global variables
         o = subprocess.run([sys.executable, os.path.abspath(__file__), '--run', model,
                             os.path.join(directory, sub, program), out],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8').stdout
-        return '%-7s %-13s %s' % (model, program, o.strip())
+        return '%-7s %-5s %-13s %s' % (model, sub, program, o.strip())
 
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
         results = list(pool.map(job, jobs))

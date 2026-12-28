@@ -2,14 +2,15 @@
 #   .\build.ps1                    alles bauen
 #   .\build.ps1 C:/pfad/spiel      zusaetzlich spiel.c uebersetzen
 #   .\build.ps1 -Model to770       fuer den TO7/70 statt fuer den MO5
+#   .\build.ps1 -Model to8         fuer TO8, TO8D und TO9+, mit deren Videomodi
 #   .\build.ps1 -Test              danach im Simulator testen
-#   .\build.ps1 -Emu               Beispiele auf allen Rechnern im Emulator Theodore pruefen (vorher beide Modelle bauen)
+#   .\build.ps1 -Emu               Beispiele auf allen Rechnern im Emulator Theodore pruefen (vorher alle Modelle bauen)
 # Ergebnis: build\<model>\<name>.k7 und <name>.bin, beim TO auch das Steckmodul <name>.rom
 #
 # Pfade: als Parameter oder dauerhaft in local.ps1 (wird nicht eingecheckt), zum Beispiel
 #   $Sdcc = 'D:\sdcc'      Ordner, der bin\sdcc.exe enthaelt; ohne Angabe wird sdcc im PATH benutzt
 #   $Msys = 'C:\msys64'    MSYS2
-param([string]$Prog = '', [ValidateSet('mo5', 'to770')][string]$Model = 'mo5', [switch]$Test, [switch]$Emu, [string]$Sdcc, [string]$Msys)
+param([string]$Prog = '', [ValidateSet('mo5', 'to770', 'to8')][string]$Model = 'mo5', [switch]$Test, [switch]$Emu, [string]$Sdcc, [string]$Msys)
 $given = $PSBoundParameters
 if (Test-Path "$PSScriptRoot\local.ps1") { . "$PSScriptRoot\local.ps1" }
 if ($given.Sdcc) { $Sdcc = $given.Sdcc }
