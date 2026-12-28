@@ -1,4 +1,4 @@
-"""Run the examples (hello, graphics, game, modes, disk) and test/disktest.c on all computers of the emulator Theodore and check the picture.
+"""Run the examples (hello, graphics, game, modes, disk, banks), test/disktest.c and banktest.c on all computers of the emulator Theodore and check the picture.
 
 usage: THEODORE=path/theodore_libretro.dll python test/emu.py [directory]
 The directory contains mo5/*.k7, to770/*.k7, to770/*.rom and to8/*.k7, default: build.
@@ -19,7 +19,7 @@ from thomson import BASIC, CURSOR, HEIGHT, MODELS, WIDTH, Thomson, native  # noq
 BUILD = os.path.join(os.path.dirname(HERE), 'build')
 PROGRAMS = 'hello', 'graphics', 'game'
 TO8 = 'TO8', 'TO8D', 'TO9+'
-MORE = 'modes', 'disk', 'disktest'
+MORE = 'modes', 'disk', 'disktest', 'banks', 'banktest'
 CYAN, BLUE = (0, 255, 255), (0, 0, 255)
 
 
@@ -394,6 +394,31 @@ class Modes:
         assert t.pixel(-4, 100) == CYAN and t.pixel(160, 190) == CYAN, 'still running'
 
 
+# --- examples/banks.c -------------------------------------------------------------------
+class Banks:
+    def __init__(self, t):
+        self.t = t
+
+    def play(self):
+        t = self.t
+        for _ in range(100):            # the pictures are ready when the screen is blue
+            t.run(20)
+            if all(t.pixel(x, y) == BLUE for x in range(0, 320, 9) for y in range(0, 200, 9)):
+                break
+        else:
+            raise AssertionError('the pictures were not finished')
+        for n, color in enumerate(((255, 0, 0), (0, 255, 0), (255, 255, 0), BLUE)):
+            t.key(' ')
+            t.run(30)
+            for y in range(0, 105):
+                for x in range(320):
+                    inside = 40 + n * 40 <= x < 120 + n * 40 and 40 <= y < 100
+                    assert t.pixel(x, y) == (color if inside else (0, 0, 0)), 'picture %d: %d, %d' % (n, x, y)
+            assert t.pixel(160, 110) == t.pixel(0, 199) == t.pixel(280, 199) == (255, 255, 255), 'lines'
+        t.key(' ')
+        t.run(100)
+
+
 # --- examples/disk.c, test/disktest.c ---------------------------------------------------
 FILES = {'LONG.DAT': 5000, 'BLOCK.DAT': 2040, 'A.B': 255, 'NAME': 256, 'EMPTY.DAT': 0}
 
@@ -480,6 +505,17 @@ def run(model, program, out):
                 else:
                     lines = open(os.path.join(HERE, '..', 'examples', 'disk.txt')).read().splitlines() + ['OK']
                 text.check(t, lines)
+            elif 'banktest' in program:
+                count = 28 if '/to8/' in program.replace('\\', '/') else 5 if model.startswith('TO') else 0
+                t.run(200 + 60 * count)
+                text.check(t, ['BANKS %d' % count, 'CONTENT 0', 'SIZES 0',
+                               'LIMITS 11100000' if count else 'LIMITS 00000000', 'OK'])
+            elif 'banks' in program:
+                if model.startswith('TO'):
+                    Banks(t).play()
+                    text.check(t, ['OK'])
+                else:
+                    text.check(t, ['0 RAM BANKS, 4 ARE NEEDED', 'OK'])
             elif 'modes' in program:
                 Modes(t).play(out)
                 text.check(t, ['OK'])
@@ -533,7 +569,7 @@ def main(directory):
     jobs = [(m, 'to770' if m.startswith('TO') else 'mo5', p + '.k7') for m in MODELS for p in PROGRAMS]
     jobs += [('TO7/70', 'to770', p + '.rom') for p in PROGRAMS]
     jobs += [(m, 'to8', p + '.k7') for m in TO8 for p in PROGRAMS + MORE]
-    jobs += [(m, 'to770' if m.startswith('TO') else 'mo5', p + '.k7') for m in MODELS for p in ('disk', 'disktest')]
+    jobs += [(m, 'to770' if m.startswith('TO') else 'mo5', p + '.k7') for m in MODELS for p in MORE[1:]]
     jobs.sort(key=lambda j: (PROGRAMS + MORE).index(j[2].split('.')[0]), reverse=True)     # the slowest first
 
     def job(j):

@@ -33,7 +33,9 @@ endif
 
 # border is replaced on the TO8, as the register also selects the video page
 ifeq ($(MODEL),to8)
-EXTRA   = mode page plot planes
+EXTRA   = mode page plot planes bankmove
+else ifeq ($(MODEL),to770)
+EXTRA   = border bankmove
 else
 EXTRA   = border
 endif
@@ -43,7 +45,7 @@ OBJDIR   = build/$(MODEL)
 MOTOBIN  = bin/motobin
 MOTODISK = bin/motodisk
 LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey beep $(EXTRA) \
-             vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw disk file))
+             vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw disk file bank))
 HEADERS  = $(wildcard include/*.h)
 PROGRAMS = $(basename $(wildcard examples/*.c examples/$(MODEL)/*.c)) $(PROG)
 VPATH    = $(sort $(dir $(PROGRAMS))) test
@@ -53,7 +55,7 @@ MODELDEF = $(shell echo $(MODEL) | tr a-z A-Z)
 # --no-std-crt0 is also needed when compiling the module with main ()
 CFLAGS6809 = -mmc6809 --no-std-crt0 $(SDCCFLAGS) -Iinclude -D__MOTO_$(MODELDEF)
 
-all: $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib $(MOTOBIN) $(MOTODISK) $(K7) $(OBJDIR)/disk.fd $(OBJDIR)/disktest.k7
+all: $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib $(MOTOBIN) $(MOTODISK) $(K7) $(OBJDIR)/disk.fd $(OBJDIR)/disktest.k7 $(OBJDIR)/banktest.k7
 
 $(MOTOBIN): tools/motobin.c
 	@mkdir -p $(@D)

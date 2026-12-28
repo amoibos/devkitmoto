@@ -198,6 +198,31 @@ if it does not find one; this was tested in DCMOTO with the extension switched o
 changing Theodore, which always has it. The keyboard cannot
 replace it completely: `moto_getkey` returns single characters, e.g. `MOTO_KEY_LEFT`.
 
+## RAM banks
+
+`motobank.h` uses the RAM that is not visible to a program, in banks of 16 KB. A bank can store one
+screen of 320 x 200 with its colors, see `examples/banks.c`.
+
+* `moto_bank_count`: number of free banks
+* `moto_bank_write`, `moto_bank_read`: copy from or to a bank, also directly from or to the screen
+* `moto_screen_store`, `moto_screen_load`: copy the whole screen (page 0)
+
+| Computer | Free banks |
+|---|---|
+| TO7/70 | 1, with the extension of 64 KB: 5 |
+| TO8, TO8D, TO9, TO9+ with `MODEL=to770` | 5 |
+| TO8, TO8D, TO9+ with `MODEL=to8` | 12 with 256 KB, 28 with 512 KB |
+| MO | 0: not supported yet |
+
+The banks are visible at 0xa000, where the stack is. So the program cannot use them directly: the
+functions copy up to 256 bytes at once, with interrupts disabled. The program and its static data have to
+end below 0xa000, otherwise `moto_bank_count` returns 0. Local variables cannot be copied.
+Memory used by BASIC or a RAM disk in these banks is overwritten.
+
+This was tested in Theodore on all TO computers above. It always has the maximum of RAM and does not
+distinguish the data and direction registers of the PIA, which select the bank on the TO7/70 and TO9. Both
+were tested using a modified Theodore that follows the source code of MAME.
+
 ## Floppy disks
 
 `motodisk.h` reads files from disks with the format of BASIC and 256 bytes per sector (double
