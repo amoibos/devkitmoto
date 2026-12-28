@@ -7,10 +7,10 @@ are implemented from their documentation.
 usage: run.py build/mo5/hello [any]     any: do not check the output of hello
 The name of the directory selects the computer.
 """
-import os, subprocess, sys
-ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'sdcc')
-BIN = os.environ.get('SDCC_BIN', os.path.join(ROOT, 'build', 'bin'))
-UCSIM = os.environ.get('UCSIM_M6809', os.path.join(ROOT, 'build', 'sim', 'ucsim', 'src', 'sims', 'm6809.src', 'ucsim_m6809'))
+import os, shutil, subprocess, sys
+# directory of the SDCC programs, default: search in PATH
+BIN = os.environ.get('SDCC_BIN') or os.path.dirname(shutil.which('sdcc') or sys.exit('SDCC not found: set SDCC_BIN'))
+UCSIM = os.environ.get('UCSIM_M6809', os.path.join(BIN, 'ucsim_m6809'))
 prog = os.path.abspath(sys.argv[1])
 name = os.path.basename(prog)[:8].upper()
 TO = os.path.basename(os.path.dirname(prog)).startswith('to')

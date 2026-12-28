@@ -88,9 +88,10 @@ ifeq ($(FAMILY),to)
 rom: all $(K7:.k7=.rom)
 test: rom
 endif
+TESTENV = $(if $(SDCC),SDCC_BIN="$(SDCC)")
 test: all $(OBJDIR)/gfxtest.ihx
-	python test/run.py $(OBJDIR)/hello
-	python test/gfx.py $(OBJDIR)/gfxtest
+	$(TESTENV) python test/run.py $(OBJDIR)/hello
+	$(TESTENV) python test/gfx.py $(OBJDIR)/gfxtest
 
 emutest:
 	python test/emu.py

@@ -1,29 +1,38 @@
-# Baut devkitMOTO und die Beispiele mit dem SDCC aus dem Nachbarordner sdcc:
+# Baut devkitMOTO und die Beispiele. Braucht ein installiertes SDCC mit mc6809, dazu MSYS2 mit make, gcc und python.
 #   .\build.ps1                    alles bauen
 #   .\build.ps1 C:/pfad/spiel      zusaetzlich spiel.c uebersetzen
 #   .\build.ps1 -Model to770       fuer den TO7/70 statt fuer den MO5
-#   .\build.ps1 -Sdcc D:\sdcc     SDCC-Arbeitsordner an anderer Stelle
 #   .\build.ps1 -Test              danach im Simulator testen
 #   .\build.ps1 -Emu               Beispiele auf allen Rechnern im Emulator Theodore pruefen (vorher beide Modelle bauen)
 # Ergebnis: build\<model>\<name>.k7 und <name>.bin, beim TO auch das Steckmodul <name>.rom
-param([string]$Prog = '', [ValidateSet('mo5', 'to770')][string]$Model = 'mo5', [switch]$Test, [switch]$Emu, [string]$Sdcc = (Join-Path (Split-Path $PSScriptRoot) 'sdcc'))
-$root = $Sdcc.Replace('\', '/')
+#
+# Pfade: als Parameter oder dauerhaft in local.ps1 (wird nicht eingecheckt), zum Beispiel
+#   $Sdcc = 'D:\sdcc'      Ordner, der bin\sdcc.exe enthaelt; ohne Angabe wird sdcc im PATH benutzt
+#   $Msys = 'C:\msys64'    MSYS2
+param([string]$Prog = '', [ValidateSet('mo5', 'to770')][string]$Model = 'mo5', [switch]$Test, [switch]$Emu, [string]$Sdcc, [string]$Msys)
+$given = $PSBoundParameters
+if (Test-Path "$PSScriptRoot\local.ps1") { . "$PSScriptRoot\local.ps1" }
+if ($given.Sdcc) { $Sdcc = $given.Sdcc }
+if ($given.Msys) { $Msys = $given.Msys }
+if (-not $Msys) { $Msys = 'C:\msys64' }
+if (-not $Sdcc) {
+    $found = Get-Command sdcc.exe -ErrorAction SilentlyContinue
+    if ($found) { $bin = Split-Path $found.Source }
+} else { $bin = Join-Path $Sdcc 'bin' }
+if (-not $bin -or -not (Test-Path "$bin\sdcc.exe")) { throw 'SDCC nicht gefunden: -Sdcc angeben oder $Sdcc in local.ps1 setzen' }
+if (-not (Test-Path "$bin\sdas6809.exe")) { throw "Das SDCC in $bin kennt den mc6809 nicht" }
+if (-not (Test-Path "$Msys\usr\bin\make.exe")) { throw "MSYS2 mit make nicht gefunden in ${Msys}: -Msys angeben oder `$Msys in local.ps1 setzen" }
+$bin = $bin.Replace('\', '/')
 $oldPath = $env:Path
-$env:Path = "$root/msys64/ucrt64/bin;$root/msys64/usr/bin;$env:Path"
-if (-not (Test-Path "$root/build/bin/sdcc.exe")) { throw "SDCC nicht gefunden in $root (Parameter -Sdcc)" }
+$env:Path = "$Msys\ucrt64\bin;$Msys\usr\bin;$env:Path"
 Push-Location $PSScriptRoot
 try {
-    if ($Test) {
-        $env:SDCC_BIN = & cygpath -u "$root/build/bin"
-        $env:UCSIM_M6809 = & cygpath -u "$root/build/sim/ucsim/src/sims/m6809.src/ucsim_m6809"
-    }
-    if ($Emu) {
-        $core = Get-ChildItem "$root/theodore" -Recurse -Filter theodore_libretro.dll | Select-Object -First 1
-        if (-not $core) { throw "theodore_libretro.dll nicht gefunden in $root/theodore" }
+    if ($Emu -and -not $env:THEODORE) {
+        $core = Get-ChildItem emulators -Recurse -Filter theodore_libretro.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $core) { throw 'theodore_libretro.dll nicht gefunden in emulators' }
         $env:THEODORE = & cygpath -u $core.FullName
     }
     $target = if ($Emu) { 'emutest' } elseif ($Test) { 'test' } elseif ($Model -like 'to*') { 'rom' } else { 'all' }
-    & "$root/msys64/usr/bin/make.exe" $target "MODEL=$Model" CC=gcc "SDCC=$root/build/bin/" "PROG=$($Prog.Replace('\', '/') -replace '\.c$', '')" `
-        "SDCCFLAGS=--nostdinc -I$root/sdcc-src/device/include" "SDLDFLAGS=-L$root/build/device/lib/build/mc6809 --nostdlib mc6809.lib"
+    & "$Msys\usr\bin\make.exe" $target "MODEL=$Model" CC=gcc "SDCC=$bin/" "PROG=$($Prog.Replace('\', '/') -replace '\.c$', '')"
     exit $LASTEXITCODE
 } finally { Pop-Location; $env:Path = $oldPath }

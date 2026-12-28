@@ -2,11 +2,11 @@
 
 usage: gfx.py build/mo5/gfxtest       The name of the directory selects the computer.
 """
-import os, re, subprocess, sys
-ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'sdcc')
+import os, re, shutil, subprocess, sys
 EXE = '.exe' if os.name == 'nt' else ''
-BIN = os.environ.get('SDCC_BIN', os.path.join(ROOT, 'build', 'bin'))
-UCSIM = os.environ.get('UCSIM_M6809', os.path.join(ROOT, 'build', 'sim', 'ucsim', 'src', 'sims', 'm6809.src', 'ucsim_m6809'))
+# directory of the SDCC programs, default: search in PATH
+BIN = os.environ.get('SDCC_BIN') or os.path.dirname(shutil.which('sdcc') or sys.exit('SDCC not found: set SDCC_BIN'))
+UCSIM = os.environ.get('UCSIM_M6809', os.path.join(BIN, 'ucsim_m6809'))
 prog = os.path.abspath(sys.argv[1])
 TO = os.path.basename(os.path.dirname(prog)).startswith('to')
 ORG, VRAM, PRC = (0x7000, 0x4000, 0xe7c3) if TO else (0x2600, 0x0000, 0xa7c0)
