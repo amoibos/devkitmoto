@@ -198,6 +198,19 @@ if it does not find one; this was tested in DCMOTO with the extension switched o
 changing Theodore, which always has it. The keyboard cannot
 replace it completely: `moto_getkey` returns single characters, e.g. `MOTO_KEY_LEFT`.
 
+## Light pen
+
+* `moto_pen (&x, &y)`: position of the pen, returns 0 if it does not see the screen
+* `moto_pen_button`: returns 1 while the pen is pressed
+
+See `examples/pen.c`: a lever opens a door. Both functions use the monitor. A real pen only sees bright
+colors, so the areas to touch should not be black. Reading the position takes up to two frames, so first
+wait for the button. In the mode with 640 pixels of the TO8, x is 0 to 639.
+
+This was tested in Theodore on all computers except for the mode with 640 pixels. Theodore replaces the
+part of the monitor that measures the position, so the brightness and the time were not tested. The mouse
+is not supported yet.
+
 ## RAM banks
 
 `motobank.h` uses the RAM that is not visible to a program, in banks of 16 KB. A bank can store one

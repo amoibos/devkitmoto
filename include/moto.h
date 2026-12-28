@@ -53,6 +53,13 @@ unsigned char moto_getkey (void);
 #define MOTO_JOY_FIRE     0x10
 unsigned char moto_joystick (unsigned char number);
 
+/* Light pen. moto_pen returns 1 and the position (x: 0 to 319, y: 0 to 199) if
+   the pen sees the screen, otherwise 0. It only sees bright colors, and waits
+   for the picture: this takes up to two frames.
+   moto_pen_button returns 1 while the pen is pressed or its button is. */
+unsigned char moto_pen (unsigned int *x, unsigned char *y);
+unsigned char moto_pen_button (void);
+
 /* Short beep */
 void moto_beep (void);
 

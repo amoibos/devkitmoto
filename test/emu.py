@@ -1,4 +1,4 @@
-"""Run the examples (hello, graphics, game, modes, disk, banks), test/disktest.c and banktest.c on all computers of the emulator Theodore and check the picture.
+"""Run the examples (hello, graphics, game, modes, disk, banks, pen), test/disktest.c and banktest.c on all computers of the emulator Theodore and check the picture.
 
 usage: THEODORE=path/theodore_libretro.dll python test/emu.py [directory]
 The directory contains mo5/*.k7, to770/*.k7, to770/*.rom and to8/*.k7, default: build.
@@ -19,7 +19,7 @@ from thomson import BASIC, CURSOR, HEIGHT, MODELS, WIDTH, Thomson, native  # noq
 BUILD = os.path.join(os.path.dirname(HERE), 'build')
 PROGRAMS = 'hello', 'graphics', 'game'
 TO8 = 'TO8', 'TO8D', 'TO9+'
-MORE = 'modes', 'disk', 'disktest', 'banks', 'banktest'
+MORE = 'modes', 'disk', 'disktest', 'banks', 'banktest', 'pen'
 CYAN, BLUE = (0, 255, 255), (0, 0, 255)
 
 
@@ -419,6 +419,47 @@ class Banks:
         t.run(100)
 
 
+# --- examples/pen.c ---------------------------------------------------------------------
+class Pen:
+    RED, GREEN, WHITE, BLACK = (255, 0, 0), (0, 255, 0), (255, 255, 255), (0, 0, 0)
+
+    def __init__(self, t):
+        self.t = t
+
+    def press(self, x, y):
+        for pressed in False, True, False:
+            self.t.pen = (x, y, pressed)
+            self.t.run(20)
+
+    def play(self):
+        t = self.t
+        points = []
+
+        def check(door):
+            for y in range(200):
+                for x in range(320):
+                    color = (door if 200 <= x < 264 and 40 <= y < 160 else
+                             BLUE if 64 <= x < 104 and 80 <= y < 120 else
+                             self.BLACK if (x, y) in points else self.WHITE)
+                    assert t.pixel(x, y) == color, 'pen: %d, %d: %s' % (x, y, t.pixel(x, y))
+
+        check(self.RED)
+        for n, (x, y) in enumerate(((64, 80), (103, 119), (80, 100))):      # the lever and its corners
+            self.press(x, y)
+            check(self.RED if n & 1 else self.GREEN)
+        for x, y in (0, 0), (319, 199), (63, 80), (104, 119), (150, 20):
+            self.press(x, y)
+            points.append((x, y))
+        for x, y in (-3, 100), (100, 202), (322, 100), (100, -3):           # outside of the screen
+            self.press(x, y)
+        t.pen = (300, 100, False)       # not pressed
+        t.run(20)
+        check(self.GREEN)
+        t.pen = None
+        t.key(' ')
+        t.run(100)
+
+
 # --- examples/disk.c, test/disktest.c ---------------------------------------------------
 FILES = {'LONG.DAT': 5000, 'BLOCK.DAT': 2040, 'A.B': 255, 'NAME': 256, 'EMPTY.DAT': 0}
 
@@ -510,6 +551,9 @@ def run(model, program, out):
                 t.run(200 + 60 * count)
                 text.check(t, ['BANKS %d' % count, 'CONTENT 0', 'SIZES 0',
                                'LIMITS 11100000' if count else 'LIMITS 00000000', 'OK'])
+            elif 'pen' in os.path.basename(program):
+                Pen(t).play()
+                text.check(t, ['OK'])
             elif 'banks' in program:
                 if model.startswith('TO'):
                     Banks(t).play()

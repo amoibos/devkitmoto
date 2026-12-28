@@ -45,6 +45,7 @@ class Thomson:
         assert model in MODELS
         self.model, self.frame, self.border, self.keyboard = model, b'', None, None
         self.joysticks = [set(), set()]     # e.g. t.joysticks[0] = {'left', 'fire'}
+        self.pen = None     # position of the light pen on the screen and button: (x, y, pressed)
         self.sound = []     # samples, 22050 per second
         self.options = {b'theodore_rom': model.encode(), b'theodore_autorun': b'disabled',
                         b'theodore_autostart_use_game_hash': b'disabled',
@@ -88,6 +89,13 @@ class Thomson:
         return count
 
     def _input(self, port, device, index, button):
+        if device == 6 and port == 2:   # pointer: x, y, pressed
+            if button == 2:
+                return bool(self.pen and self.pen[2])
+            # The core scales it to the picture including the border.
+            position = 2 * self.pen[button] + 16 if self.pen else 0
+            size = (WIDTH, HEIGHT)[button]
+            return -(-position * 0xffff // size) - 0x7fff
         # The virtual keyboard uses other buttons.
         return device == 1 and port < 2 and JOYSTICK.get(button) in self.joysticks[port]
 

@@ -44,7 +44,7 @@ LIBDIR   = lib/$(MODEL)
 OBJDIR   = build/$(MODEL)
 MOTOBIN  = bin/motobin
 MOTODISK = bin/motodisk
-LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey beep $(EXTRA) \
+LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey pen beep $(EXTRA) \
              vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw disk file bank))
 HEADERS  = $(wildcard include/*.h)
 PROGRAMS = $(basename $(wildcard examples/*.c examples/$(MODEL)/*.c)) $(PROG)
