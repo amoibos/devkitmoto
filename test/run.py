@@ -8,7 +8,7 @@ usage: run.py build/mo5/hello [any]     any: do not check the output of hello
 The name of the directory selects the computer.
 """
 import os, subprocess, sys
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'sdcc')
 BIN = os.environ.get('SDCC_BIN', os.path.join(ROOT, 'build', 'bin'))
 UCSIM = os.environ.get('UCSIM_M6809', os.path.join(ROOT, 'build', 'sim', 'ucsim', 'src', 'sims', 'm6809.src', 'ucsim_m6809'))
 prog = os.path.abspath(sys.argv[1])

@@ -35,7 +35,7 @@ so the same source can be built for further models once they are added:
     make MODEL=to770 rom  # for the TO7/70, including cartridges
     make test             # run the tests in the simulator uCsim
 
-On Windows, `build.ps1` does this with the SDCC in the parent directory:
+On Windows, `build.ps1` does this with the SDCC build in the directory `sdcc` next to devkitMOTO (or `-Sdcc path`):
 
     .\build.ps1
     .\build.ps1 C:/path/game
@@ -178,7 +178,7 @@ its libretro core (tested: version 3.2), build both models of devkitMOTO, then:
 
     THEODORE=path/theodore_libretro.dll make emutest
 
-On Windows: `.\build.ps1 -Emu`, with the core in `theodore` in the parent directory. Pictures are
+On Windows: `.\build.ps1 -Emu`, with the core in `sdcc\theodore` next to devkitMOTO. Pictures are
 written to `build/emu`. Theodore is based on emulators of the author of DCMOTO, so the two are not
 independent of each other.
 
