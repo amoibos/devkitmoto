@@ -1,4 +1,4 @@
-"""Run the examples (hello, graphics, game, modes) on all computers of the emulator Theodore and check the picture.
+"""Run the examples (hello, graphics, game, modes, disk) and test/disktest.c on all computers of the emulator Theodore and check the picture.
 
 usage: THEODORE=path/theodore_libretro.dll python test/emu.py [directory]
 The directory contains mo5/*.k7, to770/*.k7, to770/*.rom and to8/*.k7, default: build.
@@ -14,11 +14,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from thomson import BASIC, CURSOR, HEIGHT, MODELS, WIDTH, Thomson  # noqa: E402
+from thomson import BASIC, CURSOR, HEIGHT, MODELS, WIDTH, Thomson, native  # noqa: E402
 
 BUILD = os.path.join(os.path.dirname(HERE), 'build')
 PROGRAMS = 'hello', 'graphics', 'game'
 TO8 = 'TO8', 'TO8D', 'TO9+'
+MORE = 'modes', 'disk', 'disktest'
 CYAN, BLUE = (0, 255, 255), (0, 0, 255)
 
 
@@ -393,6 +394,45 @@ class Modes:
         assert t.pixel(-4, 100) == CYAN and t.pixel(160, 190) == CYAN, 'still running'
 
 
+# --- examples/disk.c, test/disktest.c ---------------------------------------------------
+FILES = {'LONG.DAT': 5000, 'BLOCK.DAT': 2040, 'A.B': 255, 'NAME': 256, 'EMPTY.DAT': 0}
+
+
+def content(name, side=0):
+    return bytes((i * 7 + (i >> 8) * 13 + len(name) + 100 * side) & 255 for i in range(FILES[name]))
+
+
+def disk(out):
+    """An image with the files on the first side, and another LONG.DAT on the second one."""
+    args = []
+    for side in 0, 1:
+        for name in FILES if side == 0 else ['LONG.DAT']:
+            path = '%s_%d_%s' % (out, side, name)
+            with open(path, 'wb') as f:
+                f.write(content(name, side))
+            args.append(name + '=' + native(path))
+        args += ['-1'] * (side == 0)
+    tool = os.path.join(HERE, '..', 'bin', 'motodisk')
+    subprocess.run([tool + '.exe' if os.path.exists(tool + '.exe') else tool, native(out + '.fd')] + args, check=True)
+
+
+def disk_lines(controller):
+    def line(name, error, data):
+        a, b = 1, 0
+        for c in data:
+            a = a + c & 0xffff
+            b = (b << 1 & 0xffff | b >> 15) ^ a
+        return '%s %d %d %d' % (name, error, len(data), b)
+    if not controller:
+        return [line(n, 255, b'') for n in ('LONG.DAT', 'BLOCK.DAT', 'a.b', 'NAME', 'EMPTY.DAT', 'MISSING.DAT', 'LONG.DAT',
+                                            'LONG.DAT', 'PART', 'LONG.DAT')] + ['SECTOR 1', 'OK']
+    long = content('LONG.DAT')
+    return [line('LONG.DAT', 0, long), line('BLOCK.DAT', 0, content('BLOCK.DAT')), line('a.b', 0, content('A.B')),
+            line('NAME', 0, content('NAME')), line('EMPTY.DAT', 0, b''), line('MISSING.DAT', 254, b''),
+            line('LONG.DAT', 0, long), line('LONG.DAT', 0, long), line('PART', 0, long[:300]),
+            line('LONG.DAT', 0, content('LONG.DAT', 1)), 'SECTOR 1', 'OK']
+
+
 # --- one computer, one program -----------------------------------------------------
 def run(model, program, out):
     medium = out + os.path.splitext(program)[1]
@@ -408,7 +448,13 @@ def run(model, program, out):
             # BASIC of the TO8 and TO9 has already read a part of the cassette.
             t.insert(medium)
             t.type('LOADM\n')
-            t.run(900)
+            t.run(max(900, os.path.getsize(medium) // 3))
+        if 'disk' in program:
+            if 'disktest' in program:
+                disk(out)
+            else:
+                shutil.copy(os.path.join(os.path.dirname(program), 'disk.fd'), out + '.fd')
+            t.insert(out + '.fd')
         text, note = Text(), ''
         for name in ('ED', 'TOTO'):     # start it twice
             if cassette:
@@ -425,6 +471,15 @@ def run(model, program, out):
                 assert 14 <= sounds[2] - sounds[1] <= 20, 'no beep: %s' % sounds
                 text.check(t, ['HELLO FROM DEVKITMOTO', 'YOUR NAME? ' + name,
                                'HELLO %s, 6809 * 2 = 13618' % name] + ['OK'] * cassette)
+            elif 'disk' in program:
+                t.run(200)
+                if 'disktest' in program:
+                    lines = disk_lines(model != 'TO7/70')
+                elif model == 'TO7/70':
+                    lines = ['NO DISK CONTROLLER', 'OK']
+                else:
+                    lines = open(os.path.join(HERE, '..', 'examples', 'disk.txt')).read().splitlines() + ['OK']
+                text.check(t, lines)
             elif 'modes' in program:
                 Modes(t).play(out)
                 text.check(t, ['OK'])
@@ -477,8 +532,9 @@ def main(directory):
     os.makedirs(os.path.join(BUILD, 'emu'), exist_ok=True)
     jobs = [(m, 'to770' if m.startswith('TO') else 'mo5', p + '.k7') for m in MODELS for p in PROGRAMS]
     jobs += [('TO7/70', 'to770', p + '.rom') for p in PROGRAMS]
-    jobs += [(m, 'to8', p + '.k7') for m in TO8 for p in PROGRAMS + ('modes',)]
-    jobs.sort(key=lambda j: (PROGRAMS + ('modes',)).index(j[2].split('.')[0]), reverse=True)     # the slowest first
+    jobs += [(m, 'to8', p + '.k7') for m in TO8 for p in PROGRAMS + MORE]
+    jobs += [(m, 'to770' if m.startswith('TO') else 'mo5', p + '.k7') for m in MODELS for p in ('disk', 'disktest')]
+    jobs.sort(key=lambda j: (PROGRAMS + MORE).index(j[2].split('.')[0]), reverse=True)     # the slowest first
 
     def job(j):
         model, sub, program = j

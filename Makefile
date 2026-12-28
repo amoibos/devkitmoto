@@ -41,8 +41,9 @@ endif
 LIBDIR   = lib/$(MODEL)
 OBJDIR   = build/$(MODEL)
 MOTOBIN  = bin/motobin
+MOTODISK = bin/motodisk
 LIBOBJ   = $(addprefix $(OBJDIR)/lib/, $(addsuffix .rel, putchar getchar getkey beep $(EXTRA) \
-             vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw))
+             vsync gfxclear pixel cells attr line rect joystick sprite sprshift sprdraw disk file))
 HEADERS  = $(wildcard include/*.h)
 PROGRAMS = $(basename $(wildcard examples/*.c examples/$(MODEL)/*.c)) $(PROG)
 VPATH    = $(sort $(dir $(PROGRAMS))) test
@@ -52,11 +53,19 @@ MODELDEF = $(shell echo $(MODEL) | tr a-z A-Z)
 # --no-std-crt0 is also needed when compiling the module with main ()
 CFLAGS6809 = -mmc6809 --no-std-crt0 $(SDCCFLAGS) -Iinclude -D__MOTO_$(MODELDEF)
 
-all: $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib $(MOTOBIN) $(K7)
+all: $(LIBDIR)/crt0.rel $(LIBDIR)/moto.lib $(MOTOBIN) $(MOTODISK) $(K7) $(OBJDIR)/disk.fd $(OBJDIR)/disktest.k7
 
 $(MOTOBIN): tools/motobin.c
 	@mkdir -p $(@D)
 	$(CC) -std=c99 -O2 -Wall -o $@ $<
+
+$(MOTODISK): tools/motodisk.c
+	@mkdir -p $(@D)
+	$(CC) -std=c99 -O2 -Wall -o $@ $<
+
+$(OBJDIR)/disk.fd: examples/disk.txt $(MOTODISK)
+	@mkdir -p $(@D)
+	$(MOTODISK) $@ HELLO.TXT=$<
 
 $(LIBDIR)/crt0.rel: src/$(FAMILY)/crt0_$(MODEL).s
 	@mkdir -p $(@D)

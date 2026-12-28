@@ -198,6 +198,30 @@ if it does not find one; this was tested in DCMOTO with the extension switched o
 changing Theodore, which always has it. The keyboard cannot
 replace it completely: `moto_getkey` returns single characters, e.g. `MOTO_KEY_LEFT`.
 
+## Floppy disks
+
+`motodisk.h` reads files from disks with the format of BASIC and 256 bytes per sector (double
+density), see `examples/disk.c`. Writing is not supported.
+
+* `moto_load (name, buffer, size)`: loads a file, returns the number of bytes
+* `moto_open`, `moto_read`: read a file in parts. Only one file can be open.
+* `moto_disk_sector (drive, track, sector, buffer)`: reads one sector of 256 bytes
+* `moto_disk_error`: 0 or the error, e.g. `MOTO_DISK_NONE` without a disk controller
+* `moto_disk_drive`: 0 and 1 are the two sides in the first drive, 2 and 3 those in the second one
+
+The functions for files need about 540 bytes of RAM. `bin/motodisk` creates a disk image of 320 KB per side:
+
+    bin/motodisk game.fd TITLE.DAT=title.bin level1.dat -1 more.dat
+
+`-1` puts the following files on the second side. The program itself still has to be started from a cassette
+or cartridge: the images cannot be used to start the computer. To try the example, load
+`build/<model>/disk.k7` and insert `build/<model>/disk.fd`.
+
+This was tested in Theodore on the MO5, MO6, PC128, TO8, TO8D, TO9 and TO9+. BASIC 512 of the TO8
+lists the files of an image correctly, too. Theodore has no disk controller for the TO7/70, so only the
+message for a missing controller was tested there. DCMOTO and devices replacing the drive (e.g. SDDRIVE)
+were not tested.
+
 ## Test in an emulator
 
 `test/emu.py` runs all examples in [Theodore](https://github.com/Zlika/theodore) without a

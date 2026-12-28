@@ -34,6 +34,9 @@ JOYDIR	.equ	0xe7cc	; 0: pressed. Bits 0 - 3: up, down, left, right, 4 - 7: secon
 JOYFIRE	.equ	0xe7cd	; 0: pressed. Bit 6: button, 7: button of the second joystick
 JOYCA	.equ	0xe7ce	; bit 2: JOYDIR is 1: data, 0: direction
 JOYCB	.equ	0xe7cf	; bit 2: the same for JOYFIRE
+MONITOR	.equ	0x6000	; variables of the monitor
+DKROM	.equ	0xe000	; ROM of the disk controller
+DKCO	.equ	0xe82a	; its entry in the monitor, sets dp
 ; Select the video memory bank at VRAM. Destroys a.
 	.macro	PIXELS
 	lda	PRC
